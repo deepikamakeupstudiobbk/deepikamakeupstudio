@@ -1,0 +1,104 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    color-scheme: dark;
+    --font-display: 'Cormorant Garamond', Georgia, serif;
+    --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --color-champagne-gold: #D4AF37;
+    --color-obsidian: #0A0A0A;
+    --color-charcoal: #141210;
+    --color-rose-gold: #B76E79;
+    --color-ivory: #FAF7F2;
+  }
+
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+    background-color: #0A0A0A;
+    color: #FAF7F2;
+  }
+
+  body {
+    background-color: #0A0A0A;
+    color: #FAF7F2;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+}
+
+/* Editorial Luxury Card Borders & Subtle Shine */
+.gold-foil-border {
+  border: 1px solid rgba(212, 175, 55, 0.28);
+  transition: border-color 0.25s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.25s cubic-bezier(0.16, 1, 0.3, 1), transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.gold-foil-border:hover {
+  border-color: rgba(212, 175, 55, 0.65);
+  box-shadow: 0 16px 40px -16px rgba(183, 110, 121, 0.18), 0 8px 24px -10px rgba(212, 175, 55, 0.18);
+}
+
+.btn-champagne {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(135deg, #B88F28 0%, #D4AF37 52%, #E6C86E 100%);
+  color: #141210;
+  transition: transform 0.2s ease, box-shadow 0.25s ease;
+}
+
+.btn-champagne:hover {
+  box-shadow: 0 10px 28px -8px rgba(212, 175, 55, 0.5);
+}
+
+.btn-champagne::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -120%;
+  width: 60%;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.45), transparent);
+  transform: skewX(-22deg);
+  transition: left 0.65s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.btn-champagne:hover::after {
+  left: 150%;
+}
+
+/* Soft Champagne Dust */
+@keyframes floatStardust {
+  0%, 100% {
+    transform: translateY(0px) translateX(0px) scale(1);
+    opacity: 0.2;
+  }
+  50% {
+    transform: translateY(-18px) translateX(6px) scale(1.2);
+    opacity: 0.7;
+  }
+}
+
+.stardust-particle {
+  animation: floatStardust var(--duration, 6s) ease-in-out var(--delay, 0s) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stardust-particle {
+    animation: none;
+  }
+  .btn-champagne::after {
+    display: none;
+  }
+  * {
+    scroll-behavior: auto !important;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
