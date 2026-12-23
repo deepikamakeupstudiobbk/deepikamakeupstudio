@@ -13,9 +13,13 @@ import {
   VERIFIED_TRANSFORMATIONS,
 } from './data/originalStudioData';
 import { AdminRole, fetchPublicCms } from './lib/studioApi';
+import { signOutGoogleDrive } from './lib/googleDrive';
 import {
+  clearPersistentAdminSession,
   fetchAcademyCoursesFromSupabase,
   fetchSupabaseGalleryMedia,
+  readPersistentAdminSession,
+  writePersistentAdminSession,
 } from './lib/supabaseClient';
 import {
   AcademyCourseRecord,
@@ -186,9 +190,15 @@ export default function App() {
   const [verifyCertNo, setVerifyCertNo] = useState<string>(initialLoc.certNo);
   const [presetBookingService, setPresetBookingService] = useState<string>('HD Bridal Makeup');
 
-  // Auth token stored strictly in JS memory (never localStorage)
-  const [adminToken, setAdminToken] = useState<string | null>(null);
-  const [adminRole, setAdminRole] = useState<AdminRole | null>(null);
+  // Persistent admin session in localStorage (stays logged in until explicit Sign Out, no expiry)
+  const [adminToken, setAdminToken] = useState<string | null>(() => {
+    const saved = readPersistentAdminSession();
+    return saved ? saved.token : null;
+  });
+  const [adminRole, setAdminRole] = useState<AdminRole | null>(() => {
+    const saved = readPersistentAdminSession();
+    return saved ? saved.role : null;
+  });
   const [previewDraft, setPreviewDraft] = useState<boolean>(false);
   const [adminInitialTab, setAdminInitialTab] = useState<'overview' | 'bookings'>('overview');
 
@@ -211,9 +221,36 @@ export default function App() {
     try {
       const wantDraft = previewDraft && Boolean(adminToken);
       const res = await fetchPublicCms(wantDraft, adminToken || undefined);
-      setCms(res.cms);
+      if (res.cms && res.cms.content) {
+        const base = buildFallbackCms();
+        setCms({
+          ...base,
+          ...res.cms,
+          content: { ...base.content, ...(res.cms.content || {}) },
+          appearance: { ...base.appearance, ...(res.cms.appearance || {}), defaultTheme: 'dark' },
+          maps: { ...base.maps, ...(res.cms.maps || {}) },
+          reviews: { ...base.reviews, ...(res.cms.reviews || {}) },
+          chatbot: { ...base.chatbot, ...(res.cms.chatbot || {}) },
+          galleryCategories:
+            Array.isArray(res.cms.galleryCategories) && res.cms.galleryCategories.length > 0
+              ? res.cms.galleryCategories
+              : base.galleryCategories,
+          gallery:
+            Array.isArray(res.cms.gallery) && res.cms.gallery.length > 0
+              ? res.cms.gallery
+              : base.gallery,
+          services:
+            Array.isArray(res.cms.services) && res.cms.services.length > 0
+              ? res.cms.services
+              : base.services,
+          transformations:
+            Array.isArray(res.cms.transformations) && res.cms.transformations.length > 0
+              ? res.cms.transformations
+              : base.transformations,
+        });
+      }
     } catch {
-      // On Cloudflare Pages static deployment, built-in studio defaults + Supabase cloud tables power the site
+      // Built-in studio defaults + Supabase cloud tables power the site seamlessly
     }
   }, [previewDraft, adminToken]);
 
@@ -399,10 +436,19 @@ export default function App() {
             onOpenVerify={(certNo) => openVerifyCertificate(certNo)}
             onSupabaseMediaChanged={refreshSupabaseData}
             onAuthenticated={(tok, r) => {
-              setAdminToken(tok);
+              const normalizedToken =
+                tok === 'CLOUD_STATIC_GDRIVE' ? 'CLOUD_STATIC_GDRIVE' : 'CLOUD_STATIC_PIN';
+              setAdminToken(normalizedToken);
               setAdminRole(r);
+              writePersistentAdminSession({
+                token: normalizedToken,
+                role: 'Owner',
+                unlockedAt: new Date().toISOString(),
+              });
             }}
             onLogout={() => {
+              clearPersistentAdminSession();
+              signOutGoogleDrive();
               setAdminToken(null);
               setAdminRole(null);
               setPreviewDraft(false);
