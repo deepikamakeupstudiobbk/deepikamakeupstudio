@@ -53,6 +53,7 @@ import {
   uploadFileToDrive,
 } from '../lib/googleDrive';
 import {
+  CMS_DRAFT_CACHE_KEY,
   deleteSupabaseGalleryMediaByDriveId,
   saveSupabaseGalleryMedia,
 } from '../lib/supabaseClient';
@@ -196,8 +197,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [authError, setAuthError] = useState('');
   const [authSubmitting, setAuthSubmitting] = useState(false);
 
-  // ---------------- CHANGE 6-DIGIT PIN MODAL STATE ----------------
+  // ---------------- CHANGE / CREATE 6-DIGIT PIN MODAL STATE ----------------
   const [showPinModal, setShowPinModal] = useState(false);
+  const [pinModalMode, setPinModalMode] = useState<'create' | 'change'>('change');
   const [pinModalVerifiedByGoogle, setPinModalVerifiedByGoogle] = useState(false);
   const [modalCurrentPin, setModalCurrentPin] = useState('');
   const [modalNewPin, setModalNewPin] = useState('');
@@ -295,20 +297,30 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       .catch(() => setAuthMode('cloud-pin'));
   }, []);
 
+  // Refs prevent re-fetch loops when parent props update after gallery/media edits
+  const fallbackCmsRef = useRef<StudioCMSData | undefined>(fallbackCms);
+  fallbackCmsRef.current = fallbackCms;
+  const onMediaChangedRef = useRef<(() => void) | undefined>(onSupabaseMediaChanged);
+  onMediaChangedRef.current = onSupabaseMediaChanged;
+  const draftRef = useRef<StudioCMSData | null>(draft);
+  draftRef.current = draft;
+
   const loadWorkspace = useCallback(async () => {
     if (!token) return;
     setLoadingWorkspace(true);
     try {
-      const ws = await fetchAdminCmsWorkspace(token, fallbackCms);
+      const ws = await fetchAdminCmsWorkspace(token, fallbackCmsRef.current);
       if (ws.draft && ws.draft.content) {
         setDraft(ws.draft);
+        draftRef.current = ws.draft;
         if (ws.draft.galleryCategories?.length > 0) {
           setUploadTargetCategory((prev) =>
             ws.draft.galleryCategories.includes(prev) ? prev : ws.draft.galleryCategories[0]
           );
         }
-      } else if (fallbackCms) {
-        setDraft(fallbackCms);
+      } else if (fallbackCmsRef.current) {
+        setDraft(fallbackCmsRef.current);
+        draftRef.current = fallbackCmsRef.current;
       }
       setDirty(false);
       if (ws.adminProfile) setAdminProfile(ws.adminProfile);
@@ -316,10 +328,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       setNotifications(ws.notifications || []);
       setConversations(ws.conversations || []);
       setErrorLogs(ws.errorLogs || []);
-      onSupabaseMediaChanged?.();
     } catch (err) {
-      if (fallbackCms) {
-        setDraft(fallbackCms);
+      if (fallbackCmsRef.current) {
+        setDraft(fallbackCmsRef.current);
+        draftRef.current = fallbackCmsRef.current;
       } else {
         setBannerNotice({
           type: 'err',
@@ -329,7 +341,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     } finally {
       setLoadingWorkspace(false);
     }
-  }, [token, fallbackCms, onSupabaseMediaChanged]);
+  }, [token]);
 
   useEffect(() => {
     if (token) {
@@ -343,8 +355,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const mutateDraft = (updater: (prev: StudioCMSData) => StudioCMSData) => {
     setDraft((prev) => {
       if (!prev) return prev;
+      const next = updater(prev);
+      draftRef.current = next;
       setDirty(true);
-      return updater(prev);
+      try {
+        localStorage.setItem(CMS_DRAFT_CACHE_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage quota issues
+      }
+      return next;
     });
   };
 
@@ -389,6 +408,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       setIsDefaultPin(Boolean(res.isDefaultPin));
       setPasscodeUpdatedAt(res.passcodeUpdatedAt || null);
       onAuthenticated(res.token, res.role);
+      if (res.isDefaultPin) {
+        // First login with default PIN: immediately prompt owner to set their own private 6-digit PIN
+        setPinModalMode('create');
+        setPinModalVerifiedByGoogle(true);
+        setModalCurrentPin('');
+        setModalNewPin('');
+        setModalConfirmPin('');
+        setModalPinError('');
+        setShowPinModal(true);
+      }
     } catch (err) {
       setPinDigits(['', '', '', '', '', '']);
       setAuthError(err instanceof Error ? err.message : 'Incorrect 6-digit PIN.');
@@ -450,6 +479,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       await signInWithGoogleDrive(true);
       onAuthenticated('CLOUD_STATIC_GDRIVE', 'Owner');
       if (openResetPinModal || isDefaultPin) {
+        setPinModalMode(isDefaultPin ? 'create' : 'change');
         setPinModalVerifiedByGoogle(true);
         setModalCurrentPin('');
         setModalNewPin('');
@@ -466,8 +496,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   };
 
-  const openChangePinModal = (verifiedByGoogle = false) => {
-    setPinModalVerifiedByGoogle(verifiedByGoogle || token === 'CLOUD_STATIC_GDRIVE' || Boolean(getStoredDriveToken()));
+  const openChangePinModal = (verifiedByGoogle = false, mode: 'create' | 'change' = 'change') => {
+    setPinModalMode(mode);
+    setPinModalVerifiedByGoogle(
+      mode === 'create' ||
+        verifiedByGoogle ||
+        token === 'CLOUD_STATIC_GDRIVE' ||
+        Boolean(getStoredDriveToken())
+    );
     setModalCurrentPin('');
     setModalNewPin('');
     setModalConfirmPin('');
@@ -916,7 +952,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
                 <p className="text-[11px] leading-relaxed text-[#FAF7F2]/60">
                   Stay logged in permanently until you tap <span className="font-semibold text-[#FAF7F2]/85">Sign Out</span>.
-                  {isDefaultPin ? ' First-time default PIN is 225001 — please change it after unlocking.' : ''}
                 </p>
 
                 {authError && (
@@ -1193,10 +1228,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => openChangePinModal(false)}
+                onClick={() => openChangePinModal(true, 'create')}
                 className="rounded-lg bg-amber-400 px-3 py-1.5 text-xs font-semibold text-[#141210] hover:bg-amber-300 cursor-pointer"
               >
-                Set Custom PIN
+                Create Custom PIN
               </button>
               <button
                 type="button"
@@ -1539,9 +1574,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                   ...p,
                                   content: { ...p.content, heroImage: media.previewUrl },
                                 }));
-                                onSupabaseMediaChanged?.();
                                 showSuccess(
-                                  `Hero Banner updated from Google Drive (${media.title}) & synced to Supabase.`
+                                  `Hero Banner updated from Google Drive (${media.title}). Tap "Publish & Update Website" to go live.`
                                 );
                               },
                             })
@@ -1597,9 +1631,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                   ...p,
                                   content: { ...p.content, aboutImage: media.previewUrl },
                                 }));
-                                onSupabaseMediaChanged?.();
                                 showSuccess(
-                                  `About Portrait updated from Google Drive (${media.title}) & synced to Supabase.`
+                                  `About Portrait updated from Google Drive (${media.title}). Tap "Publish & Update Website" to go live.`
                                 );
                               },
                             })
@@ -1819,9 +1852,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                     ...p.gallery,
                                   ],
                                 }));
-                                onSupabaseMediaChanged?.();
                                 showSuccess(
-                                  `"${media.title}" added from Google Drive & synced to Supabase gallery_media.`
+                                  `"${media.title}" added from Google Drive. Tap "Publish & Update Website" to go live.`
                                 );
                               },
                             })
@@ -2022,24 +2054,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 defaultCategory: item.category || 'Bridal Makeup',
                                 allowVideo: true,
                                 onSelect: (media) => {
-                                  mutateDraft((p) => ({
-                                    ...p,
-                                    gallery: p.gallery.map((g) =>
-                                      g.id === item.id
-                                        ? {
-                                            ...g,
-                                            src: media.previewUrl,
-                                            mediaType: media.mediaType,
-                                            driveFileId: media.driveFileId,
-                                          }
-                                        : g
-                                    ),
-                                  }));
-                                  onSupabaseMediaChanged?.();
-                                  showSuccess(`Updated "${item.title}" from Google Drive.`);
-                                },
-                              })
-                            }
+                                    mutateDraft((p) => ({
+                                      ...p,
+                                      gallery: p.gallery.map((g) =>
+                                        g.id === item.id
+                                          ? {
+                                              ...g,
+                                              src: media.previewUrl,
+                                              mediaType: media.mediaType,
+                                              driveFileId: media.driveFileId,
+                                            }
+                                          : g
+                                      ),
+                                    }));
+                                    showSuccess(`Replaced "${item.title}" instantly. Tap "Publish & Update Website" to go live.`);
+                                  },
+                                })
+                              }
                             className="inline-flex items-center justify-center gap-1 rounded-lg border border-[#D4AF37]/35 px-2.5 py-1.5 text-xs font-medium text-[#E6C86E] cursor-pointer hover:border-[#D4AF37]"
                           >
                             <Cloud className="h-3 w-3" />
@@ -2066,19 +2097,39 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             onClick={() =>
                               setConfirmDelete({
                                 label: `Delete gallery photo "${item.title}"?`,
-                                onConfirm: async () => {
-                                  if (item.driveFileId) {
-                                    try {
-                                      await deleteSupabaseGalleryMediaByDriveId(item.driveFileId);
-                                      onSupabaseMediaChanged?.();
-                                    } catch {
-                                      // Continue local draft removal
-                                    }
+                                onConfirm: () => {
+                                  const currentDraft = draftRef.current;
+                                  if (!currentDraft) return;
+                                  const nextDraft: StudioCMSData = {
+                                    ...currentDraft,
+                                    gallery: currentDraft.gallery.filter((g) => g.id !== item.id),
+                                  };
+                                  // 1. Optimistic instant UI removal + immediate localStorage cache
+                                  setDraft(nextDraft);
+                                  draftRef.current = nextDraft;
+                                  setDirty(false);
+                                  try {
+                                    localStorage.setItem(CMS_DRAFT_CACHE_KEY, JSON.stringify(nextDraft));
+                                  } catch {
+                                    // Ignore storage quota issues
                                   }
-                                  mutateDraft((p) => ({
-                                    ...p,
-                                    gallery: p.gallery.filter((g) => g.id !== item.id),
-                                  }));
+                                  showSuccess(`Deleted "${item.title}" from gallery & syncing to Supabase...`);
+
+                                  // 2. Non-blocking Supabase persistence (no slow reload / no re-fetch loop)
+                                  void (async () => {
+                                    try {
+                                      if (item.driveFileId) {
+                                        await deleteSupabaseGalleryMediaByDriveId(item.driveFileId).catch(() => {});
+                                      }
+                                      if (token) {
+                                        await publishAdminCms(token, nextDraft);
+                                      }
+                                      onMediaChangedRef.current?.();
+                                      showSuccess(`Deleted "${item.title}" permanently across all devices.`);
+                                    } catch {
+                                      showSuccess(`Deleted "${item.title}" locally. Tap "Publish & Update Website" to sync cloud.`);
+                                    }
+                                  })();
                                 },
                               })
                             }
@@ -2200,7 +2251,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       allowVideo: false,
                       onSelect: (media) => {
                         onSelectedUrl(media.previewUrl);
-                        onSupabaseMediaChanged?.();
                         showSuccess(`${targetLabel} selected from Google Drive (${media.title}).`);
                       },
                     })
@@ -2282,9 +2332,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                         s.id === srv.id ? { ...s, image: media.previewUrl } : s
                                       ),
                                     }));
-                                    onSupabaseMediaChanged?.();
                                     showSuccess(
-                                      `Service "${srv.title}" photo updated from Google Drive & synced to Supabase.`
+                                      `Service "${srv.title}" photo updated from Google Drive. Tap "Publish & Update Website" to go live.`
                                     );
                                   },
                                 })
@@ -4322,7 +4371,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
         </div>
       )}
-      {/* Change 6-Digit Admin PIN Modal */}
+      {/* Create / Change 6-Digit Admin PIN Modal */}
       {showPinModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
           <div className="w-full max-w-md rounded-2xl border border-[#D4AF37]/45 bg-[#141210] p-6 shadow-2xl">
@@ -4330,10 +4379,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <div>
                 <h3 className="flex items-center gap-2 font-display text-xl font-semibold text-[#E6C86E]">
                   <KeyRound className="h-5 w-5" />
-                  <span>Change 6-Digit Admin PIN</span>
+                  <span>
+                    {pinModalMode === 'create'
+                      ? 'Create Your Own 6-Digit PIN'
+                      : 'Change 6-Digit Admin PIN'}
+                  </span>
                 </h3>
                 <p className="mt-1 text-xs text-[#FAF7F2]/65">
-                  {pinModalVerifiedByGoogle
+                  {pinModalMode === 'create'
+                    ? 'Set your private 6-digit PIN to protect Studio Admin across all devices. You will stay logged in until you click Sign Out.'
+                    : pinModalVerifiedByGoogle
                     ? `Verified via ${STUDIO_CONFIG.ADMIN_GDRIVE_EMAIL}. Set your new 6-digit PIN below.`
                     : 'Enter your current PIN (or verify with Google) to set a new 6-digit PIN.'}
                 </p>
