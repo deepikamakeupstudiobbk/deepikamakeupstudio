@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDown,
@@ -48,7 +48,9 @@ import {
   buildDrivePreviewUrl,
   extractDriveFileId,
   getDriveImageFallbackUrl,
+  getStoredDriveToken,
   signInWithGoogleDrive,
+  uploadFileToDrive,
 } from '../lib/googleDrive';
 import {
   deleteSupabaseGalleryMediaByDriveId,
@@ -56,6 +58,7 @@ import {
 } from '../lib/supabaseClient';
 import {
   AdminRole,
+  changeAdminPin,
   createAdminStudioBooking,
   deleteAdminStudioBooking,
   downloadCmsBackup,
@@ -180,14 +183,29 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   onNavigate,
 }) => {
   // ---------------- AUTH GATE STATE ----------------
-  const [authMode, setAuthMode] = useState<'loading' | 'unclaimed' | 'claimed' | 'env' | 'cloud-static'>('loading');
+  const [authMode, setAuthMode] = useState<'loading' | 'unclaimed' | 'claimed' | 'env' | 'cloud-static' | 'cloud-pin'>('loading');
   const [hasManagerRole, setHasManagerRole] = useState(false);
   const [passcodeUpdatedAt, setPasscodeUpdatedAt] = useState<string | null>(null);
+  const [isDefaultPin, setIsDefaultPin] = useState(false);
+  const [dismissDefaultPinNotice, setDismissDefaultPinNotice] = useState(false);
+  const [pinDigits, setPinDigits] = useState<string[]>(['', '', '', '', '', '']);
+  const pinInputRefs = useRef<Array<HTMLInputElement | null>>([]);
   const [passcodeInput, setPasscodeInput] = useState('');
   const [confirmPasscodeInput, setConfirmPasscodeInput] = useState('');
   const [showAuthPasscode, setShowAuthPasscode] = useState(false);
   const [authError, setAuthError] = useState('');
   const [authSubmitting, setAuthSubmitting] = useState(false);
+
+  // ---------------- CHANGE 6-DIGIT PIN MODAL STATE ----------------
+  const [showPinModal, setShowPinModal] = useState(false);
+  const [pinModalVerifiedByGoogle, setPinModalVerifiedByGoogle] = useState(false);
+  const [modalCurrentPin, setModalCurrentPin] = useState('');
+  const [modalNewPin, setModalNewPin] = useState('');
+  const [modalConfirmPin, setModalConfirmPin] = useState('');
+  const [showModalPin, setShowModalPin] = useState(false);
+  const [modalPinError, setModalPinError] = useState('');
+  const [modalPinSaving, setModalPinSaving] = useState(false);
+  const [modalPinVerifyingGoogle, setModalPinVerifyingGoogle] = useState(false);
 
   // ---------------- WORKSPACE STATE ----------------
   const [activeTab, setActiveTab] = useState<AdminTab>(initialTab);
@@ -272,35 +290,33 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         setAuthMode(res.mode);
         setHasManagerRole(res.hasManagerRole);
         setPasscodeUpdatedAt(res.passcodeUpdatedAt || null);
+        setIsDefaultPin(Boolean(res.isDefaultPin));
       })
-      .catch(() => setAuthMode('cloud-static'));
+      .catch(() => setAuthMode('cloud-pin'));
   }, []);
 
   const loadWorkspace = useCallback(async () => {
     if (!token) return;
-    if (token === 'CLOUD_STATIC_GDRIVE') {
-      if (fallbackCms) {
+    setLoadingWorkspace(true);
+    try {
+      const ws = await fetchAdminCmsWorkspace(token, fallbackCms);
+      if (ws.draft && ws.draft.content) {
+        setDraft(ws.draft);
+        if (ws.draft.galleryCategories?.length > 0) {
+          setUploadTargetCategory((prev) =>
+            ws.draft.galleryCategories.includes(prev) ? prev : ws.draft.galleryCategories[0]
+          );
+        }
+      } else if (fallbackCms) {
         setDraft(fallbackCms);
       }
       setDirty(false);
-      return;
-    }
-    setLoadingWorkspace(true);
-    try {
-      const ws = await fetchAdminCmsWorkspace(token);
-      setDraft(ws.draft);
-      setDirty(false);
       if (ws.adminProfile) setAdminProfile(ws.adminProfile);
       setBookings(ws.appointments || []);
-      setNotifications(ws.notifications);
-      setConversations(ws.conversations);
-      setErrorLogs(ws.errorLogs);
-
-      if (ws.draft.galleryCategories.length > 0) {
-        setUploadTargetCategory((prev) =>
-          ws.draft.galleryCategories.includes(prev) ? prev : ws.draft.galleryCategories[0]
-        );
-      }
+      setNotifications(ws.notifications || []);
+      setConversations(ws.conversations || []);
+      setErrorLogs(ws.errorLogs || []);
+      onSupabaseMediaChanged?.();
     } catch (err) {
       if (fallbackCms) {
         setDraft(fallbackCms);
@@ -313,7 +329,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     } finally {
       setLoadingWorkspace(false);
     }
-  }, [token, fallbackCms]);
+  }, [token, fallbackCms, onSupabaseMediaChanged]);
 
   useEffect(() => {
     if (token) {
@@ -358,26 +374,159 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   };
 
-  const handleLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const verifyPinCode = async (rawPin: string) => {
+    const clean = rawPin.replace(/\D/g, '');
     setAuthError('');
-    if (!passcodeInput.trim()) {
-      setAuthError('Please enter your studio admin passcode.');
+    if (clean.length !== 6) {
+      setAuthError('Please enter your complete 6-digit PIN.');
       return;
     }
     setAuthSubmitting(true);
     try {
-      const res = await loginAdmin(passcodeInput.trim());
+      const res = await loginAdmin(clean);
+      setPinDigits(['', '', '', '', '', '']);
       setPasscodeInput('');
+      setIsDefaultPin(Boolean(res.isDefaultPin));
+      setPasscodeUpdatedAt(res.passcodeUpdatedAt || null);
       onAuthenticated(res.token, res.role);
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Invalid passcode');
+      setPinDigits(['', '', '', '', '', '']);
+      setAuthError(err instanceof Error ? err.message : 'Incorrect 6-digit PIN.');
+      setTimeout(() => pinInputRefs.current[0]?.focus(), 40);
     } finally {
       setAuthSubmitting(false);
     }
   };
 
-  // ---------------- DRAFT / PUBLISH ----------------
+  const handlePinDigitChange = (index: number, rawValue: string) => {
+    const digitsOnly = rawValue.replace(/\D/g, '');
+    if (!digitsOnly) {
+      const next = [...pinDigits];
+      next[index] = '';
+      setPinDigits(next);
+      return;
+    }
+    const next = [...pinDigits];
+    if (digitsOnly.length > 1) {
+      for (let i = 0; i < 6 && index + i < 6; i++) {
+        next[index + i] = digitsOnly[i] || '';
+      }
+      setPinDigits(next);
+      const focusIdx = Math.min(5, index + digitsOnly.length - 1);
+      pinInputRefs.current[focusIdx]?.focus();
+      const joined = next.join('');
+      if (joined.length === 6) {
+        verifyPinCode(joined);
+      }
+      return;
+    }
+    next[index] = digitsOnly.slice(-1);
+    setPinDigits(next);
+    if (index < 5) {
+      pinInputRefs.current[index + 1]?.focus();
+    }
+    const joined = next.join('');
+    if (joined.length === 6) {
+      verifyPinCode(joined);
+    }
+  };
+
+  const handlePinKeyDown = (index: number, e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Backspace' && !pinDigits[index] && index > 0) {
+      pinInputRefs.current[index - 1]?.focus();
+    }
+    if (e.key === 'ArrowLeft' && index > 0) {
+      pinInputRefs.current[index - 1]?.focus();
+    }
+    if (e.key === 'ArrowRight' && index < 5) {
+      pinInputRefs.current[index + 1]?.focus();
+    }
+  };
+
+  const handleGoogleUnlock = async (openResetPinModal: boolean) => {
+    setAuthSubmitting(true);
+    setAuthError('');
+    try {
+      await signInWithGoogleDrive(true);
+      onAuthenticated('CLOUD_STATIC_GDRIVE', 'Owner');
+      if (openResetPinModal || isDefaultPin) {
+        setPinModalVerifiedByGoogle(true);
+        setModalCurrentPin('');
+        setModalNewPin('');
+        setModalConfirmPin('');
+        setModalPinError('');
+        setShowPinModal(true);
+      }
+    } catch (err) {
+      setAuthError(
+        err instanceof Error ? err.message : 'Google OAuth sign-in failed.'
+      );
+    } finally {
+      setAuthSubmitting(false);
+    }
+  };
+
+  const openChangePinModal = (verifiedByGoogle = false) => {
+    setPinModalVerifiedByGoogle(verifiedByGoogle || token === 'CLOUD_STATIC_GDRIVE' || Boolean(getStoredDriveToken()));
+    setModalCurrentPin('');
+    setModalNewPin('');
+    setModalConfirmPin('');
+    setModalPinError('');
+    setShowPinModal(true);
+  };
+
+  const handleSaveNewPinModal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setModalPinError('');
+    const cleanNew = modalNewPin.replace(/\D/g, '');
+    const cleanConfirm = modalConfirmPin.replace(/\D/g, '');
+    if (cleanNew.length !== 6) {
+      setModalPinError('New PIN must be exactly 6 digits (0-9).');
+      return;
+    }
+    if (cleanNew !== cleanConfirm) {
+      setModalPinError('New 6-digit PIN and Confirm PIN do not match.');
+      return;
+    }
+    if (!pinModalVerifiedByGoogle && modalCurrentPin.replace(/\D/g, '').length !== 6) {
+      setModalPinError('Enter your current 6-digit PIN or verify with Google.');
+      return;
+    }
+
+    setModalPinSaving(true);
+    try {
+      const res = await changeAdminPin({
+        currentPin: modalCurrentPin.replace(/\D/g, ''),
+        newPin: cleanNew,
+        verifiedByGoogle: pinModalVerifiedByGoogle,
+      });
+      setPasscodeUpdatedAt(res.passcodeUpdatedAt);
+      setIsDefaultPin(false);
+      setDismissDefaultPinNotice(true);
+      setShowPinModal(false);
+      setModalCurrentPin('');
+      setModalNewPin('');
+      setModalConfirmPin('');
+      showSuccess(
+        res.syncedToCloud
+          ? '6-Digit Admin PIN updated & synced across all devices via Supabase!'
+          : '6-Digit Admin PIN updated locally (cloud sync will update when online).'
+      );
+    } catch (err) {
+      setModalPinError(
+        err instanceof Error ? err.message : 'Unable to update 6-digit PIN.'
+      );
+    } finally {
+      setModalPinSaving(false);
+    }
+  };
+
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await verifyPinCode(pinDigits.join(''));
+  };
+
+  // ---------------- DRAFT / PUBLISH (Supabase + localStorage, zero 405 errors) ----------------
   const handleSaveDraft = async () => {
     if (!token || !draft) return;
     setSavingAction('draft');
@@ -385,7 +534,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       const res = await saveAdminDraft(token, draft);
       setDraft(res.draft);
       setDirty(false);
-      showSuccess('Draft saved safely. Click "Publish & Update Live Site" to push changes live.');
+      showSuccess(
+        res.syncedToCloud
+          ? 'Draft saved safely to Supabase cloud! Tap "Publish & Update Website" to push changes live.'
+          : 'Draft saved locally. Tap "Publish & Update Website" when online to sync across devices.'
+      );
     } catch (err) {
       showError(err instanceof Error ? err.message : 'Failed to save draft.');
     } finally {
@@ -401,7 +554,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       setDraft(res.draft);
       setDirty(false);
       onLiveCmsPublished();
-      showSuccess('Published! All updates are now live across the public studio website.');
+      showSuccess(
+        res.syncedToCloud
+          ? 'Published! All updates are now live across all devices via Supabase.'
+          : 'Published locally (Supabase cloud sync pending—check internet connection).'
+      );
     } catch (err) {
       showError(err instanceof Error ? err.message : 'Failed to publish updates.');
     } finally {
@@ -447,30 +604,62 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     if (!token || !files || files.length === 0) return;
     setSavingAction('upload');
     const addedItems: OriginalGalleryItem[] = [];
+    const chosenCategory = uploadTargetCategory || 'Bridal Makeup';
     try {
+      // Always upload directly to Studio Google Drive from mobile/desktop (zero 405 errors on Cloudflare Pages)
+      if (!getStoredDriveToken()) {
+        await signInWithGoogleDrive(false);
+      }
       const baseSort = draft?.gallery.length || 0;
       for (let i = 0; i < files.length; i++) {
         const f = files[i];
-        const uploaded = await uploadStudioFile(token, f, 'gallery');
-        const cleanTitle = f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim() || 'Studio Portrait';
+        const uploadedDrive = await uploadFileToDrive(f);
+        const mediaType: 'image' | 'video' =
+          uploadedDrive.mediaType === 'video' || f.type.startsWith('video/') ? 'video' : 'image';
+        const directUrl = buildDrivePreviewUrl(uploadedDrive.id, mediaType);
+        const cleanTitle =
+          f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim() || 'Studio Look';
+
+        try {
+          await saveSupabaseGalleryMedia({
+            drive_file_id: uploadedDrive.id,
+            preview_url: directUrl,
+            category: chosenCategory,
+            title: cleanTitle,
+            media_type: mediaType,
+            folder_name: chosenCategory,
+          });
+        } catch {
+          // Will also be synced when Publish is tapped
+        }
+
         addedItems.push({
-          id: `gal-${Date.now()}-${i}`,
-          src: uploaded.url,
+          id: `drv-${Date.now()}-${i}`,
+          src: directUrl,
           title: cleanTitle,
-          caption: 'Deepika Sharma Makeup Studio & Academy, Barabanki.',
-          category: uploadTargetCategory || 'Bridal Makeup',
+          caption: `Uploaded to Studio Google Drive (${STUDIO_CONFIG.ADMIN_GDRIVE_EMAIL}).`,
+          category: chosenCategory,
           alt: cleanTitle,
           framing: 'top',
           sortOrder: baseSort + i + 1,
+          mediaType,
+          driveFileId: uploadedDrive.id,
         });
       }
       mutateDraft((prev) => ({
         ...prev,
         gallery: [...addedItems, ...prev.gallery],
       }));
-      showSuccess(`${addedItems.length} photo(s) uploaded to gallery staging. Click Publish to go live.`);
+      onSupabaseMediaChanged?.();
+      showSuccess(
+        `${addedItems.length} file(s) uploaded to Google Drive & synced to "${chosenCategory}". Tap "Publish & Update Website" to go live!`
+      );
     } catch (err) {
-      showError(err instanceof Error ? err.message : 'Failed uploading selected images.');
+      showError(
+        err instanceof Error
+          ? err.message
+          : 'Failed uploading selected photos/videos to Google Drive.'
+      );
     } finally {
       setSavingAction('idle');
     }
@@ -672,42 +861,113 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <p className="text-sm text-[#FAF7F2]/70">
               Checking studio admin security status...
             </p>
-          ) : authMode === 'cloud-static' ? (
-            <div className="space-y-4">
-              <p className="text-sm leading-relaxed text-[#FAF7F2]/75">
-                Cloud static hosting active. Access is strictly locked to the verified studio Google account (
-                <span className="font-semibold text-[#E6C86E]">{STUDIO_CONFIG.ADMIN_GDRIVE_EMAIL}</span>
-                ). All other Google accounts are blocked automatically.
-              </p>
-              {authError && (
-                <p role="alert" className="text-xs font-medium text-rose-400">
-                  {authError}
+          ) : authMode === 'cloud-pin' || authMode === 'cloud-static' ? (
+            <div className="space-y-5">
+              {/* Prominent 6-Digit PIN Unlock */}
+              <form onSubmit={handleLogin} className="space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="pin-box-0"
+                    className="text-xs font-semibold uppercase tracking-wider text-[#E6C86E]"
+                  >
+                    Enter 6-Digit Admin PIN
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setShowAuthPasscode((v) => !v)}
+                    className="inline-flex items-center gap-1 text-[11px] text-[#FAF7F2]/65 hover:text-[#E6C86E] cursor-pointer"
+                  >
+                    {showAuthPasscode ? (
+                      <>
+                        <EyeOff className="h-3.5 w-3.5" />
+                        <span>Hide</span>
+                      </>
+                    ) : (
+                      <>
+                        <Eye className="h-3.5 w-3.5" />
+                        <span>Show</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-6 gap-2 sm:gap-2.5">
+                  {pinDigits.map((digit, idx) => (
+                    <input
+                      key={idx}
+                      id={`pin-box-${idx}`}
+                      ref={(el) => {
+                        pinInputRefs.current[idx] = el;
+                      }}
+                      type={showAuthPasscode ? 'text' : 'password'}
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      autoComplete={idx === 0 ? 'one-time-code' : 'off'}
+                      maxLength={6}
+                      value={digit}
+                      disabled={authSubmitting}
+                      onChange={(e) => handlePinDigitChange(idx, e.target.value)}
+                      onKeyDown={(e) => handlePinKeyDown(idx, e)}
+                      aria-label={`PIN digit ${idx + 1}`}
+                      className="h-12 sm:h-14 w-full rounded-xl border border-[#D4AF37]/40 bg-[#0A0A0A] text-center text-lg sm:text-xl font-bold text-[#FAF7F2] tabular-nums focus:border-[#E6C86E] focus:ring-2 focus:ring-[#D4AF37]/40 focus:outline-none disabled:opacity-50"
+                    />
+                  ))}
+                </div>
+
+                <p className="text-[11px] leading-relaxed text-[#FAF7F2]/60">
+                  Stay logged in permanently until you tap <span className="font-semibold text-[#FAF7F2]/85">Sign Out</span>.
+                  {isDefaultPin ? ' First-time default PIN is 225001 — please change it after unlocking.' : ''}
                 </p>
-              )}
+
+                {authError && (
+                  <p role="alert" className="rounded-xl border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs font-medium text-rose-300">
+                    {authError}
+                  </p>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={authSubmitting || pinDigits.join('').length !== 6}
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-full py-3 text-xs font-semibold uppercase tracking-wider btn-champagne cursor-pointer disabled:opacity-50"
+                >
+                  <Lock className="h-4 w-4" />
+                  <span>{authSubmitting ? 'Verifying PIN...' : 'Unlock Studio Admin'}</span>
+                </button>
+
+                <div className="text-center">
+                  <button
+                    type="button"
+                    disabled={authSubmitting}
+                    onClick={() => handleGoogleUnlock(true)}
+                    className="text-xs font-medium text-[#E6C86E] hover:underline cursor-pointer disabled:opacity-50"
+                  >
+                    Forgot PIN? Unlock with Google ({STUDIO_CONFIG.ADMIN_GDRIVE_EMAIL})
+                  </button>
+                </div>
+              </form>
+
+              <div className="relative flex items-center py-1">
+                <div className="flex-grow border-t border-[#D4AF37]/20" />
+                <span className="mx-3 shrink-0 text-[10px] font-semibold uppercase tracking-widest text-[#FAF7F2]/45">
+                  OR GOOGLE DRIVE LOGIN
+                </span>
+                <div className="flex-grow border-t border-[#D4AF37]/20" />
+              </div>
+
               <button
                 type="button"
                 disabled={authSubmitting}
-                onClick={async () => {
-                  setAuthSubmitting(true);
-                  setAuthError('');
-                  try {
-                    await signInWithGoogleDrive(true);
-                    onAuthenticated('CLOUD_STATIC_GDRIVE', 'Owner');
-                  } catch (err) {
-                    setAuthError(
-                      err instanceof Error ? err.message : 'Google OAuth sign-in failed.'
-                    );
-                  } finally {
-                    setAuthSubmitting(false);
-                  }
-                }}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-full py-3 text-xs font-semibold uppercase tracking-wider btn-champagne cursor-pointer disabled:opacity-60"
+                onClick={() => handleGoogleUnlock(false)}
+                className="w-full inline-flex items-center justify-center gap-2 rounded-full border border-[#D4AF37]/45 bg-[#1C1916] py-3 px-4 text-xs font-semibold tracking-wide text-[#E6C86E] hover:border-[#E6C86E] hover:bg-[#24201B] cursor-pointer disabled:opacity-60"
               >
-                <Cloud className="h-4 w-4" />
-                <span>
-                  {authSubmitting ? 'Verifying Account...' : `Sign In as ${STUDIO_CONFIG.ADMIN_GDRIVE_EMAIL}`}
+                <Cloud className="h-4 w-4 shrink-0" />
+                <span className="truncate">
+                  {authSubmitting ? 'Verifying Account...' : `Sign in as ${STUDIO_CONFIG.ADMIN_GDRIVE_EMAIL}`}
                 </span>
               </button>
+              <p className="text-center text-[11px] text-[#FAF7F2]/50">
+                Use Google sign-in whenever uploading photos/videos directly to Studio Google Drive.
+              </p>
             </div>
           ) : authMode === 'unclaimed' ? (
             <form onSubmit={handleSetup} className="space-y-4">
@@ -856,12 +1116,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
             <button
               type="button"
               onClick={loadWorkspace}
               disabled={loadingWorkspace}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4AF37]/30 px-3 py-2 text-xs font-medium hover:border-[#D4AF37] cursor-pointer"
+              className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border border-[#D4AF37]/30 px-3 py-2 text-xs font-medium hover:border-[#D4AF37] cursor-pointer"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loadingWorkspace ? 'animate-spin' : ''}`} />
               <span>Refresh</span>
@@ -873,7 +1133,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 onTogglePreviewDraft();
                 onNavigate('/');
               }}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium cursor-pointer ${
+              className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium cursor-pointer ${
                 previewDraft
                   ? 'border-[#D4AF37] bg-[#D4AF37]/15 text-[#E6C86E] '
                   : 'border-[#D4AF37]/30 hover:border-[#D4AF37]'
@@ -887,7 +1147,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               type="button"
               onClick={handleSaveDraft}
               disabled={savingAction !== 'idle' || !draft}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4AF37]/45 px-3.5 py-2 text-xs font-semibold hover:bg-[#D4AF37]/10 cursor-pointer disabled:opacity-50"
+              className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border border-[#D4AF37]/45 px-3.5 py-2 text-xs font-semibold hover:bg-[#D4AF37]/10 cursor-pointer disabled:opacity-50"
             >
               <Save className="h-3.5 w-3.5" />
               <span>{savingAction === 'draft' ? 'Saving...' : 'Save Draft'}</span>
@@ -897,16 +1157,25 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               type="button"
               onClick={handlePublish}
               disabled={savingAction !== 'idle' || !draft}
-              className="inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold btn-champagne cursor-pointer disabled:opacity-50"
+              className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl px-5 py-2.5 text-xs sm:text-sm font-bold btn-champagne cursor-pointer disabled:opacity-50 shadow-md"
             >
-              <Check className="h-3.5 w-3.5" />
+              <Check className="h-4 w-4 shrink-0" />
               <span>{savingAction === 'publish' ? 'Publishing...' : 'Publish & Update Website'}</span>
             </button>
 
             <button
               type="button"
+              onClick={() => openChangePinModal(false)}
+              className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border border-[#D4AF37]/40 bg-[#D4AF37]/10 px-3 py-2 text-xs font-semibold text-[#E6C86E] hover:border-[#E6C86E] hover:bg-[#D4AF37]/20 cursor-pointer"
+            >
+              <KeyRound className="h-3.5 w-3.5" />
+              <span>Change 6-Digit PIN</span>
+            </button>
+
+            <button
+              type="button"
               onClick={onLogout}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/35 px-3 py-2 text-xs font-medium text-rose-400 hover:bg-rose-500/10 cursor-pointer"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-rose-500/35 px-3 py-2 text-xs font-medium text-rose-400 hover:bg-rose-500/10 cursor-pointer"
             >
               <LogOut className="h-3.5 w-3.5" />
               <span>Sign Out</span>
@@ -914,6 +1183,33 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
         </div>
       </div>
+
+      {isDefaultPin && !dismissDefaultPinNotice && (
+        <div className="mx-auto max-w-[1440px] px-4 pt-4 sm:px-6">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-400/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-100">
+            <span>
+              You are currently using the default 6-digit PIN. For better privacy, set your own custom PIN now.
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => openChangePinModal(false)}
+                className="rounded-lg bg-amber-400 px-3 py-1.5 text-xs font-semibold text-[#141210] hover:bg-amber-300 cursor-pointer"
+              >
+                Set Custom PIN
+              </button>
+              <button
+                type="button"
+                onClick={() => setDismissDefaultPinNotice(true)}
+                aria-label="Dismiss PIN reminder"
+                className="text-amber-200/75 hover:text-amber-100 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {bannerNotice && (
         <div className="mx-auto max-w-[1440px] px-4 pt-4 sm:px-6">
@@ -1530,22 +1826,27 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               },
                             })
                           }
-                          className="inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold btn-champagne cursor-pointer"
+                          className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold btn-champagne cursor-pointer"
                         >
-                          <Cloud className="h-4 w-4" />
-                          <span>Google Drive Media Manager</span>
+                          <Cloud className="h-4 w-4 shrink-0" />
+                          <span>Google Drive Folders</span>
                         </button>
-                        <label className="inline-flex items-center gap-2 rounded-xl border border-[#D4AF37]/40 px-4 py-2 text-xs font-semibold hover:border-[#D4AF37] cursor-pointer">
-                          <Upload className="h-4 w-4" />
+                        <label className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-2 rounded-xl border border-[#D4AF37]/50 bg-[#D4AF37]/10 px-4 py-2.5 text-xs font-semibold text-[#E6C86E] hover:bg-[#D4AF37]/20 cursor-pointer">
+                          <Upload className="h-4 w-4 shrink-0" />
                           <span>
-                            {savingAction === 'upload' ? 'Uploading...' : 'Local Photo Upload'}
+                            {savingAction === 'upload'
+                              ? 'Uploading to Drive...'
+                              : 'Upload from Phone / Camera'}
                           </span>
                           <input
                             type="file"
                             multiple
-                            accept="image/png,image/jpeg,image/webp"
+                            accept="image/*,video/*"
                             className="hidden"
-                            onChange={(e) => handleMultiGalleryUpload(e.target.files)}
+                            onChange={(e) => {
+                              handleMultiGalleryUpload(e.target.files);
+                              e.target.value = '';
+                            }}
                           />
                         </label>
                       </div>
@@ -1877,19 +2178,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       // Ignore storage quota errors
                     }
                     onTeamUpdated?.(nextTeam);
-                    if (token && token !== 'CLOUD_STATIC_GDRIVE') {
-                      try {
-                        const res = await publishAdminCms(token, updatedDraft);
-                        setDraft(res.draft);
-                        setDirty(false);
-                        onLiveCmsPublished();
-                      } catch {
-                        // Local override + draft still updated
-                      }
-                    } else {
+                    try {
+                      const res = await publishAdminCms(token, updatedDraft);
+                      setDraft(res.draft);
                       setDirty(false);
+                      onLiveCmsPublished();
+                      showSuccess(
+                        res.syncedToCloud
+                          ? 'Our Team updated and published live across all devices!'
+                          : 'Our Team saved locally and updated on website.'
+                      );
+                    } catch {
+                      setDirty(false);
+                      showSuccess('Our Team updated and saved locally!');
                     }
-                    showSuccess('Our Team updated and published to the live website!');
                   }}
                   onOpenDrivePicker={({ targetLabel, onSelectedUrl }) =>
                     setDriveModalContext({
@@ -3605,252 +3907,139 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           <div>
                             <h3 className="flex items-center gap-2 font-display text-xl font-semibold">
                               <KeyRound className="h-4 w-4 text-[#E6C86E]" />
-                              <span>Admin Login Code &amp; Security</span>
+                              <span>Admin 6-Digit PIN &amp; Security</span>
                             </h3>
                             <p className="mt-1 text-xs text-[#FAF7F2]/65">
-                              {token === 'CLOUD_STATIC_GDRIVE'
-                                ? `Locked strictly to verified Google account: ${STUDIO_CONFIG.ADMIN_GDRIVE_EMAIL}`
-                                : authMode === 'env'
-                                ? 'Protected by server environment ADMIN_PASSCODE secret.'
-                                : `Owner login code active${
+                              {isDefaultPin
+                                ? 'Default 6-digit PIN active — please update to your private PIN.'
+                                : `Custom 6-digit PIN active${
                                     passcodeUpdatedAt
                                       ? ` · Updated ${new Date(passcodeUpdatedAt).toLocaleDateString()}`
                                       : ''
-                                  } · Brute-force lockout ON`}
+                                  } · Stays logged in until Sign Out`}
                             </p>
                           </div>
-                          {token !== 'CLOUD_STATIC_GDRIVE' && (
-                            <button
-                              type="button"
-                              onClick={() => setShowSecurityCodes((v) => !v)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-[#D4AF37]/30 px-2.5 py-1.5 text-[11px] text-[#FAF7F2]/75 hover:border-[#D4AF37] cursor-pointer"
-                            >
-                              {showSecurityCodes ? (
-                                <>
-                                  <EyeOff className="h-3.5 w-3.5" />
-                                  <span>Hide</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Eye className="h-3.5 w-3.5" />
-                                  <span>Show</span>
-                                </>
-                              )}
-                            </button>
-                          )}
+                          <button
+                            type="button"
+                            onClick={() => setShowSecurityCodes((v) => !v)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-[#D4AF37]/30 px-2.5 py-1.5 text-[11px] text-[#FAF7F2]/75 hover:border-[#D4AF37] cursor-pointer"
+                          >
+                            {showSecurityCodes ? (
+                              <>
+                                <EyeOff className="h-3.5 w-3.5" />
+                                <span>Hide</span>
+                              </>
+                            ) : (
+                              <>
+                                <Eye className="h-3.5 w-3.5" />
+                                <span>Show</span>
+                              </>
+                            )}
+                          </button>
                         </div>
 
-                        {token === 'CLOUD_STATIC_GDRIVE' ? (
-                          <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-xs leading-relaxed text-emerald-100 space-y-1.5">
-                            <p className="font-semibold text-emerald-200">
-                              Strict Account Lock Active
-                            </p>
-                            <p>
-                              On Cloudflare Pages / GitHub Pages static hosting, Admin access is
-                              strictly verified against{' '}
-                              <span className="font-semibold">{STUDIO_CONFIG.ADMIN_GDRIVE_EMAIL}</span>.
-                              Any other Google account is rejected and logged out immediately.
-                            </p>
-                            <p className="text-emerald-200/80">
-                              On the full server backend, you can set and change your custom Owner
-                              and Manager login codes directly below.
-                            </p>
+                        <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/10 p-3.5 text-xs leading-relaxed text-emerald-100 space-y-1">
+                          <p className="font-semibold text-emerald-200">
+                            Synced Across Devices + Stay Logged In
+                          </p>
+                          <p className="text-emerald-100/85">
+                            Your hashed 6-digit PIN is saved in Supabase with local backup. Once unlocked,
+                            you stay logged in permanently until you tap <strong>Sign Out</strong>. Google Drive
+                            uploads remain restricted to{' '}
+                            <span className="font-semibold">{STUDIO_CONFIG.ADMIN_GDRIVE_EMAIL}</span>.
+                          </p>
+                        </div>
+
+                        {/* Change 6-Digit PIN */}
+                        <div className="space-y-2.5 border-t border-[#D4AF37]/15 pt-4">
+                          <p className="text-xs font-semibold uppercase tracking-wider text-[#E6C86E]">
+                            Change 6-Digit PIN
+                          </p>
+                          {token !== 'CLOUD_STATIC_GDRIVE' && (
+                            <input
+                              type={showSecurityCodes ? 'text' : 'password'}
+                              inputMode="numeric"
+                              maxLength={6}
+                              value={currentOwnerPassInput}
+                              onChange={(e) => setCurrentOwnerPassInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                              placeholder="Current 6-Digit PIN"
+                              className="w-full rounded-xl border border-[#D4AF37]/30 bg-[#0A0A0A] px-3 py-2 text-xs tabular-nums focus:border-[#D4AF37] focus:outline-none"
+                            />
+                          )}
+                          <input
+                            type={showSecurityCodes ? 'text' : 'password'}
+                            inputMode="numeric"
+                            maxLength={6}
+                            value={newOwnerPassInput}
+                            onChange={(e) => setNewOwnerPassInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                            placeholder="New 6-Digit PIN (numbers only)"
+                            className="w-full rounded-xl border border-[#D4AF37]/30 bg-[#0A0A0A] px-3 py-2 text-xs tabular-nums focus:border-[#D4AF37] focus:outline-none"
+                          />
+                          <input
+                            type={showSecurityCodes ? 'text' : 'password'}
+                            inputMode="numeric"
+                            maxLength={6}
+                            value={confirmNewOwnerPassInput}
+                            onChange={(e) => setConfirmNewOwnerPassInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                            placeholder="Confirm New 6-Digit PIN"
+                            className="w-full rounded-xl border border-[#D4AF37]/30 bg-[#0A0A0A] px-3 py-2 text-xs tabular-nums focus:border-[#D4AF37] focus:outline-none"
+                          />
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                            <button
+                              type="button"
+                              disabled={securitySaving !== 'idle'}
+                              onClick={async () => {
+                                if (token !== 'CLOUD_STATIC_GDRIVE' && currentOwnerPassInput.length !== 6) {
+                                  showError('Enter your current 6-digit PIN first (or use Forgot PIN Google verify).');
+                                  return;
+                                }
+                                if (newOwnerPassInput.length !== 6) {
+                                  showError('New PIN must be exactly 6 digits (0-9).');
+                                  return;
+                                }
+                                if (newOwnerPassInput !== confirmNewOwnerPassInput) {
+                                  showError('New 6-digit PIN and confirm PIN do not match.');
+                                  return;
+                                }
+                                setSecuritySaving('owner');
+                                try {
+                                  const res = await changeAdminPin({
+                                    currentPin: currentOwnerPassInput,
+                                    newPin: newOwnerPassInput,
+                                    verifiedByGoogle: token === 'CLOUD_STATIC_GDRIVE',
+                                  });
+                                  setPasscodeUpdatedAt(res.passcodeUpdatedAt);
+                                  setIsDefaultPin(false);
+                                  setDismissDefaultPinNotice(true);
+                                  setCurrentOwnerPassInput('');
+                                  setNewOwnerPassInput('');
+                                  setConfirmNewOwnerPassInput('');
+                                  showSuccess(
+                                    res.syncedToCloud
+                                      ? '6-Digit Admin PIN updated & synced via Supabase!'
+                                      : '6-Digit Admin PIN updated locally.'
+                                  );
+                                } catch (err) {
+                                  showError(
+                                    err instanceof Error ? err.message : 'Unable to change 6-digit PIN.'
+                                  );
+                                } finally {
+                                  setSecuritySaving('idle');
+                                }
+                              }}
+                              className="rounded-xl px-4 py-2 text-xs font-semibold btn-champagne cursor-pointer disabled:opacity-60"
+                            >
+                              {securitySaving === 'owner' ? 'Updating...' : 'Update 6-Digit PIN'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openChangePinModal(false)}
+                              className="rounded-xl border border-[#D4AF37]/35 px-3 py-2 text-xs font-medium text-[#E6C86E] hover:border-[#E6C86E] cursor-pointer"
+                            >
+                              Forgot PIN? Verify with Google
+                            </button>
                           </div>
-                        ) : (
-                          <>
-                            {/* Change Owner Login Code */}
-                            <div className="space-y-2.5 border-t border-[#D4AF37]/15 pt-4">
-                              <p className="text-xs font-semibold uppercase tracking-wider text-[#E6C86E]">
-                                Change Owner Login Code
-                              </p>
-                              {authMode === 'env' ? (
-                                <p className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-3 text-xs text-amber-200">
-                                  An <code className="font-mono">ADMIN_PASSCODE</code> server secret
-                                  is currently set and overrides saved codes. Remove or update it in
-                                  server Secrets to change the Owner login code from this screen.
-                                </p>
-                              ) : (
-                                <>
-                                  <input
-                                    type={showSecurityCodes ? 'text' : 'password'}
-                                    value={currentOwnerPassInput}
-                                    onChange={(e) => setCurrentOwnerPassInput(e.target.value)}
-                                    placeholder="Current Owner Login Code"
-                                    className="w-full rounded-xl border border-[#D4AF37]/30 bg-[#0A0A0A] px-3 py-2 text-xs focus:border-[#D4AF37] focus:outline-none"
-                                  />
-                                  <input
-                                    type={showSecurityCodes ? 'text' : 'password'}
-                                    value={newOwnerPassInput}
-                                    onChange={(e) => setNewOwnerPassInput(e.target.value)}
-                                    placeholder="New Owner Login Code (min 6 characters)"
-                                    className="w-full rounded-xl border border-[#D4AF37]/30 bg-[#0A0A0A] px-3 py-2 text-xs focus:border-[#D4AF37] focus:outline-none"
-                                  />
-                                  <input
-                                    type={showSecurityCodes ? 'text' : 'password'}
-                                    value={confirmNewOwnerPassInput}
-                                    onChange={(e) => setConfirmNewOwnerPassInput(e.target.value)}
-                                    placeholder="Confirm New Owner Login Code"
-                                    className="w-full rounded-xl border border-[#D4AF37]/30 bg-[#0A0A0A] px-3 py-2 text-xs focus:border-[#D4AF37] focus:outline-none"
-                                  />
-                                  <button
-                                    type="button"
-                                    disabled={securitySaving !== 'idle'}
-                                    onClick={async () => {
-                                      if (!currentOwnerPassInput.trim()) {
-                                        showError('Enter your current Owner login code first.');
-                                        return;
-                                      }
-                                      if (newOwnerPassInput.trim().length < 6) {
-                                        showError('New login code must be at least 6 characters.');
-                                        return;
-                                      }
-                                      if (newOwnerPassInput !== confirmNewOwnerPassInput) {
-                                        showError('New login code and confirm code do not match.');
-                                        return;
-                                      }
-                                      setSecuritySaving('owner');
-                                      try {
-                                        const res = await updateAdminRoles(token, {
-                                          currentPasscode: currentOwnerPassInput.trim(),
-                                          newOwnerPasscode: newOwnerPassInput.trim(),
-                                        });
-                                        if (res.token) {
-                                          onAuthenticated(res.token, 'Owner');
-                                        }
-                                        setPasscodeUpdatedAt(res.passcodeUpdatedAt || new Date().toISOString());
-                                        setCurrentOwnerPassInput('');
-                                        setNewOwnerPassInput('');
-                                        setConfirmNewOwnerPassInput('');
-                                        showSuccess(
-                                          'Owner login code updated! All other devices have been logged out automatically.'
-                                        );
-                                      } catch (err) {
-                                        showError(
-                                          err instanceof Error ? err.message : 'Unable to change login code.'
-                                        );
-                                      } finally {
-                                        setSecuritySaving('idle');
-                                      }
-                                    }}
-                                    className="rounded-xl px-4 py-2 text-xs font-semibold btn-champagne cursor-pointer disabled:opacity-60"
-                                  >
-                                    {securitySaving === 'owner' ? 'Updating...' : 'Update Owner Login Code'}
-                                  </button>
-                                </>
-                              )}
-                            </div>
-
-                            {/* Manager Login Code */}
-                            <div className="space-y-2.5 border-t border-[#D4AF37]/15 pt-4">
-                              <div className="flex items-center justify-between gap-2">
-                                <p className="text-xs font-semibold uppercase tracking-wider text-[#E6C86E]">
-                                  Manager Login Code (Optional)
-                                </p>
-                                <span
-                                  className={`text-[11px] font-medium ${
-                                    hasManagerRole ? 'text-emerald-400' : 'text-[#FAF7F2]/50'
-                                  }`}
-                                >
-                                  {hasManagerRole ? 'Enabled' : 'Disabled'}
-                                </span>
-                              </div>
-                              <input
-                                type={showSecurityCodes ? 'text' : 'password'}
-                                value={managerPassInput}
-                                onChange={(e) => setManagerPassInput(e.target.value)}
-                                placeholder="Set or change Manager code (min 6 characters)"
-                                className="w-full rounded-xl border border-[#D4AF37]/30 bg-[#0A0A0A] px-3 py-2 text-xs focus:border-[#D4AF37] focus:outline-none"
-                              />
-                              <div className="flex flex-wrap items-center gap-2">
-                                <button
-                                  type="button"
-                                  disabled={securitySaving !== 'idle'}
-                                  onClick={async () => {
-                                    if (managerPassInput.trim().length < 6) {
-                                      showError('Manager login code must be at least 6 characters.');
-                                      return;
-                                    }
-                                    setSecuritySaving('manager');
-                                    try {
-                                      const res = await updateAdminRoles(token, {
-                                        managerPasscode: managerPassInput.trim(),
-                                      });
-                                      setHasManagerRole(res.hasManagerRole);
-                                      setManagerPassInput('');
-                                      showSuccess('Manager login code saved securely.');
-                                    } catch (err) {
-                                      showError(
-                                        err instanceof Error ? err.message : 'Unable to save Manager code.'
-                                      );
-                                    } finally {
-                                      setSecuritySaving('idle');
-                                    }
-                                  }}
-                                  className="rounded-xl border border-[#D4AF37]/45 px-3.5 py-2 text-xs font-semibold text-[#E6C86E] hover:bg-[#D4AF37]/10 cursor-pointer disabled:opacity-60"
-                                >
-                                  {securitySaving === 'manager' ? 'Saving...' : 'Save Manager Code'}
-                                </button>
-                                {hasManagerRole && (
-                                  <button
-                                    type="button"
-                                    disabled={securitySaving !== 'idle'}
-                                    onClick={async () => {
-                                      setSecuritySaving('manager');
-                                      try {
-                                        const res = await updateAdminRoles(token, {
-                                          removeManagerRole: true,
-                                        });
-                                        setHasManagerRole(res.hasManagerRole);
-                                        setManagerPassInput('');
-                                        showSuccess('Manager login code removed and active Manager sessions signed out.');
-                                      } catch (err) {
-                                        showError(
-                                          err instanceof Error ? err.message : 'Unable to remove Manager code.'
-                                        );
-                                      } finally {
-                                        setSecuritySaving('idle');
-                                      }
-                                    }}
-                                    className="rounded-xl border border-rose-500/40 px-3.5 py-2 text-xs font-semibold text-rose-300 hover:bg-rose-500/10 cursor-pointer disabled:opacity-60"
-                                  >
-                                    Remove Manager Access
-                                  </button>
-                                )}
-                              </div>
-                            </div>
-
-                            {/* Revoke Other Sessions */}
-                            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#D4AF37]/15 pt-4">
-                              <p className="text-[11px] text-[#FAF7F2]/60">
-                                Suspicious activity? Log out all other active devices immediately.
-                              </p>
-                              <button
-                                type="button"
-                                disabled={securitySaving !== 'idle'}
-                                onClick={async () => {
-                                  setSecuritySaving('revoke');
-                                  try {
-                                    const res = await revokeOtherAdminSessions(token);
-                                    if (res.token) {
-                                      onAuthenticated(res.token, 'Owner');
-                                    }
-                                    showSuccess('All other admin sessions have been signed out.');
-                                  } catch (err) {
-                                    showError(
-                                      err instanceof Error ? err.message : 'Failed to revoke other sessions.'
-                                    );
-                                  } finally {
-                                    setSecuritySaving('idle');
-                                  }
-                                }}
-                                className="inline-flex items-center gap-1.5 rounded-xl border border-[#D4AF37]/35 px-3 py-1.5 text-xs font-medium hover:border-[#D4AF37] cursor-pointer disabled:opacity-60"
-                              >
-                                <LogOut className="h-3.5 w-3.5" />
-                                <span>{securitySaving === 'revoke' ? 'Signing out...' : 'Sign Out Other Devices'}</span>
-                              </button>
-                            </div>
-                          </>
-                        )}
+                        </div>
                       </div>
 
                       <div className="rounded-2xl border border-[#D4AF37]/25 bg-[#141210] p-6 space-y-3">
@@ -4133,6 +4322,146 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
         </div>
       )}
+      {/* Change 6-Digit Admin PIN Modal */}
+      {showPinModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-2xl border border-[#D4AF37]/45 bg-[#141210] p-6 shadow-2xl">
+            <div className="flex items-start justify-between gap-3 mb-4">
+              <div>
+                <h3 className="flex items-center gap-2 font-display text-xl font-semibold text-[#E6C86E]">
+                  <KeyRound className="h-5 w-5" />
+                  <span>Change 6-Digit Admin PIN</span>
+                </h3>
+                <p className="mt-1 text-xs text-[#FAF7F2]/65">
+                  {pinModalVerifiedByGoogle
+                    ? `Verified via ${STUDIO_CONFIG.ADMIN_GDRIVE_EMAIL}. Set your new 6-digit PIN below.`
+                    : 'Enter your current PIN (or verify with Google) to set a new 6-digit PIN.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowPinModal(false)}
+                aria-label="Close change PIN modal"
+                className="rounded-lg p-1 text-[#FAF7F2]/60 hover:bg-white/10 hover:text-[#FAF7F2] cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveNewPinModal} className="space-y-3.5">
+              {!pinModalVerifiedByGoogle && (
+                <div>
+                  <div className="mb-1 flex items-center justify-between">
+                    <label className="text-[11px] font-medium uppercase tracking-wider text-[#FAF7F2]/75">
+                      Current 6-Digit PIN
+                    </label>
+                    <button
+                      type="button"
+                      disabled={modalPinVerifyingGoogle}
+                      onClick={async () => {
+                        setModalPinVerifyingGoogle(true);
+                        setModalPinError('');
+                        try {
+                          await signInWithGoogleDrive(true);
+                          setPinModalVerifiedByGoogle(true);
+                          setModalCurrentPin('');
+                        } catch (err) {
+                          setModalPinError(
+                            err instanceof Error ? err.message : 'Google verification failed.'
+                          );
+                        } finally {
+                          setModalPinVerifyingGoogle(false);
+                        }
+                      }}
+                      className="text-[11px] font-medium text-[#E6C86E] hover:underline cursor-pointer disabled:opacity-50"
+                    >
+                      {modalPinVerifyingGoogle ? 'Verifying...' : 'Forgot? Verify with Google'}
+                    </button>
+                  </div>
+                  <input
+                    type={showModalPin ? 'text' : 'password'}
+                    inputMode="numeric"
+                    maxLength={6}
+                    required
+                    value={modalCurrentPin}
+                    onChange={(e) => setModalCurrentPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="••••••"
+                    className="w-full rounded-xl border border-[#D4AF37]/35 bg-[#0A0A0A] px-3.5 py-2.5 text-sm tracking-[0.35em] text-center font-bold tabular-nums focus:border-[#E6C86E] focus:outline-none"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-[#FAF7F2]/75">
+                  New 6-Digit PIN
+                </label>
+                <input
+                  type={showModalPin ? 'text' : 'password'}
+                  inputMode="numeric"
+                  maxLength={6}
+                  required
+                  value={modalNewPin}
+                  onChange={(e) => setModalNewPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  placeholder="••••••"
+                  className="w-full rounded-xl border border-[#D4AF37]/35 bg-[#0A0A0A] px-3.5 py-2.5 text-sm tracking-[0.35em] text-center font-bold tabular-nums focus:border-[#E6C86E] focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-[#FAF7F2]/75">
+                  Confirm New 6-Digit PIN
+                </label>
+                <input
+                  type={showModalPin ? 'text' : 'password'}
+                  inputMode="numeric"
+                  maxLength={6}
+                  required
+                  value={modalConfirmPin}
+                  onChange={(e) => setModalConfirmPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  placeholder="••••••"
+                  className="w-full rounded-xl border border-[#D4AF37]/35 bg-[#0A0A0A] px-3.5 py-2.5 text-sm tracking-[0.35em] text-center font-bold tabular-nums focus:border-[#E6C86E] focus:outline-none"
+                />
+              </div>
+
+              <div className="flex items-center justify-between text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => setShowModalPin((v) => !v)}
+                  className="inline-flex items-center gap-1 text-[#FAF7F2]/65 hover:text-[#E6C86E] cursor-pointer"
+                >
+                  {showModalPin ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                  <span>{showModalPin ? 'Hide digits' : 'Show digits'}</span>
+                </button>
+                <span className="text-[#FAF7F2]/50">Saved to Supabase + Local</span>
+              </div>
+
+              {modalPinError && (
+                <p role="alert" className="rounded-xl border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs font-medium text-rose-300">
+                  {modalPinError}
+                </p>
+              )}
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowPinModal(false)}
+                  className="rounded-xl border border-[#D4AF37]/30 px-4 py-2 text-xs font-medium text-[#FAF7F2]/80 hover:border-[#D4AF37] cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={modalPinSaving}
+                  className="rounded-xl px-5 py-2 text-xs font-semibold btn-champagne cursor-pointer disabled:opacity-60"
+                >
+                  {modalPinSaving ? 'Saving PIN...' : 'Save New 6-Digit PIN'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* Interactive Google Drive Media Manager Modal */}
       {driveModalContext && (
         <GoogleDriveMediaModal
