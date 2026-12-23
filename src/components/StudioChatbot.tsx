@@ -144,7 +144,7 @@ const EXPRESSION_META: Record<
     textClass: 'text-sky-200',
   },
   polite_decline: {
-    status: '🙏 Ladies services only',
+    status: '🙏 Studio services only',
     emoji: '🙏',
     ringColor: 'rgba(218, 165, 32, 0.66)',
     borderColor: 'border-amber-400/75',
@@ -838,13 +838,27 @@ function formatTime(iso: string): string {
   }
 }
 
+type ReplyMood = Exclude<AvatarExpression, 'thinking' | 'speaking'>;
+
+const ALLOWED_REPLY_MOODS = new Set<ReplyMood>([
+  'happy',
+  'empathetic',
+  'polite_decline',
+  'idle',
+]);
+
+function normalizeReplyMood(value: unknown): ReplyMood | null {
+  const clean = String(value || '').trim().toLowerCase() as ReplyMood;
+  return ALLOWED_REPLY_MOODS.has(clean) ? clean : null;
+}
+
 function buildLocalStudioReply(
   query: string,
   content: WebsiteContentCMS,
   services: VerifiedServiceItem[],
   maps: GoogleMapsCMS,
   reviews: GoogleReviewsCMS
-): { reply: string; suggestedAction: string } {
+): { reply: string; suggestedAction: string; expression: ReplyMood } {
   const q = query.toLowerCase().trim();
   const lang = detectUserLanguage(query);
   const phone = content.phoneDisplay || '9580494058';
@@ -853,7 +867,23 @@ function buildLocalStudioReply(
     content.address ||
     'LB0738, Lakhpedabagh Rd, behind Akash Palace, Lakhpedabagh, Barabanki, UP 225001';
 
-  // 1. Strict Men's Services Guard
+  // 1. Actual Greetings ONLY (never trigger welcome message on random questions)
+  if (
+    /^(hi+|hello+|hey+|namaste|namaskar|hlo|pranam|good\s*(morning|afternoon|evening)|kaise\s*ho|kya\s*haal|aap\s*kaise\s*ho)[\s!.,?]*$/i.test(
+      q
+    ) ||
+    /^(नमस्ते|नमस्कार|हैलो|प्रणाम|हाय)[\s!.,?।]*$/.test(query.trim())
+  ) {
+    const reply =
+      lang === 'hi'
+        ? `नमस्ते! Deepika Sharma Makeup Studio & Academy (लखपेड़ाबाग, बाराबंकी) में आपका स्वागत है। मैं ब्राइडल/पार्टी मेकअप, हेयरस्टाइलिंग, साड़ी ड्रेपिंग, एकेडमी कोर्स या बुकिंग में कैसे मदद कर सकती हूँ?`
+        : lang === 'hinglish'
+        ? `Namaste! Deepika Sharma Makeup Studio & Academy (Lakhpedabagh, Barabanki) mein aapka swagat hai. Bataiye, bridal/party makeup, hairstyling, saree draping, academy courses ya booking mein main aapki kya madad karun?`
+        : `Hello! Welcome to Deepika Sharma Makeup Studio & Academy (Lakhpedabagh, Barabanki). How can I help you with bridal/party makeup, hairstyling, saree draping, academy courses, or booking today?`;
+    return { reply, suggestedAction: 'none', expression: 'happy' };
+  }
+
+  // 2. Strict Men's Services Guard
   if (
     /\b(men|mens|men's|gents|gent|male|groom|dulha|boy|boys|beard|shave|shaving|mustache|dadhi|mard|ladka|ladko|papa|husband|bhai)\b/i.test(
       q
@@ -866,10 +896,10 @@ function buildLocalStudioReply(
         : lang === 'hinglish'
         ? `Hum sirf ladies makeup, hairstyling, saree draping aur beauty academy services provide karte hain. Men's grooming services yahan available nahi hain.\nAgar aapko bridal/party makeup ya academy courses ke baare mein jaanna ho to zaroor bataiye!`
         : `We only provide ladies' makeup, hairstyling, saree draping, and beauty academy services. Men's grooming services are not available here.\nIf you'd like details on bridal/party makeup or academy courses, I'd be happy to help!`;
-    return { reply, suggestedAction: 'none' };
+    return { reply, suggestedAction: 'none', expression: 'polite_decline' };
   }
 
-  // 2. Empathetic Off-Topic Handlers (show brief empathy -> state what we do -> guide to right place)
+  // 3. Empathetic Problems / Complaints unrelated to makeup
   if (/\b(bijli|electricity|light bill|power bill|meter|uppcl)\b/i.test(q) || /(बिजली|मीटर)/.test(query)) {
     const reply =
       lang === 'hi'
@@ -877,63 +907,43 @@ function buildLocalStudioReply(
         : lang === 'hinglish'
         ? `Bijli bill ki pareshani samajh sakti hoon, lekin hum Deepika Sharma Makeup Studio & Academy mein bridal/party makeup aur academy courses dete hain. Bijli bill ke liye aap bijli office ya official portal (UPPCL) se sampark karein.`
         : `I completely understand how stressful electricity bill issues can be, though at Deepika Sharma Makeup Studio & Academy we specialize in bridal/party makeup and academy courses. For electricity bills, please reach out to your local electricity office or official portal (UPPCL).`;
-    return { reply, suggestedAction: 'none' };
+    return { reply, suggestedAction: 'none', expression: 'empathetic' };
   }
 
   if (
-    /\b(recharge|mobile bill|wifi|broadband|dth|sim|jio|airtel|vodafone|vi\s*recharge|network)\b/i.test(q) ||
-    /(रिचार्ज|मोबाइल बिल|वाईफाई|सिम)/.test(query)
-  ) {
-    const reply =
-      lang === 'hi'
-        ? `रिचार्ज या नेटवर्क की दिक्कत वाकई परेशान करती है, लेकिन हम Deepika Sharma Makeup Studio & Academy में ब्राइडल/पार्टी मेकअप और एकेडमी कोर्स प्रदान करते हैं। इसके लिए कृपया अपने टेलीकॉम ऐप (Jio/Airtel/Vi) या कस्टमर केयर से संपर्क करें।`
-        : lang === 'hinglish'
-        ? `Recharge ya network ki dikkat waqai pareshan karti hai, lekin hum Deepika Sharma Makeup Studio & Academy mein bridal/party makeup aur academy courses dete hain. Iske liye aap apne telecom app (Jio/Airtel/Vi) ya customer care se sampark karein.`
-        : `I understand how frustrating recharge or network issues can be, though we focus on bridal/party makeup and beauty academy courses at Deepika Sharma Makeup Studio & Academy. Please check your telecom provider's official app or customer care for help.`;
-    return { reply, suggestedAction: 'none' };
-  }
-
-  if (
-    /\b(gas|cylinder|water bill|pani|ration|pension|aadhar|pan card|complaint|shikayat|refund|bank|atm|upi fail|order|courier|delivery|police)\b/i.test(
+    /\b(gas|cylinder|water bill|pani|ration|pension|aadhar|pan card|complaint|shikayat|refund|upi fail|police|loss|nuksan|nuksaan|health|tabiyat|bimari|bimar|fever|bukhar|pain|dard|stress|tension|sad|dukhi|pareshan|problem|issue)\b/i.test(
       q
     ) ||
-    /(शिकायत|गैस|सिलेंडर|पानी|बैंक|ऑर्डर|डिलीवरी|आधार|पैन)/.test(query)
+    /(शिकायत|गैस|सिलेंडर|पानी|आधार|पैन|नुकसान|तबीयत|बीमारी|बुखार|दर्द|तनाव|परेशान)/.test(query)
   ) {
     const reply =
       lang === 'hi'
-        ? `आपकी परेशानी मैं समझ सकती हूँ, लेकिन हम Deepika Sharma Makeup Studio & Academy में केवल ब्राइडल/पार्टी मेकअप, हेयरस्टाइलिंग, साड़ी ड्रेपिंग और एकेडमी कोर्स की सेवाएँ देते हैं। इस शिकायत या समस्या के लिए कृपया संबंधित विभाग के ऑफिस या आधिकारिक हेल्पलाइन/पोर्टल से संपर्क करें।`
+        ? `आपकी परेशानी मैं समझ सकती हूँ, लेकिन हम Deepika Sharma Makeup Studio & Academy में केवल लेडीज़ मेकअप, हेयरस्टाइलिंग, साड़ी ड्रेपिंग और ब्यूटी एकेडमी कोर्स प्रदान करते हैं। इस समस्या के लिए कृपया संबंधित ऑफिस, डॉक्टर या आधिकारिक हेल्पलाइन से संपर्क करें।`
         : lang === 'hinglish'
-        ? `Aapki pareshani main samajh sakti hoon, lekin hum Deepika Sharma Makeup Studio & Academy mein sirf bridal/party makeup, hairstyling, saree draping aur academy courses dete hain. Is complaint ya issue ke liye aap related department ke office, customer support ya official portal se sampark karein.`
-        : `I truly understand how inconvenient that is, though Deepika Sharma Makeup Studio & Academy only offers bridal/party makeup, hairstyling, saree draping, and beauty academy courses. For this complaint or service issue, please reach out to the concerned department or official support portal.`;
-    return { reply, suggestedAction: 'none' };
+        ? `Aapki pareshani main samajh sakti hoon, lekin hum Deepika Sharma Makeup Studio & Academy mein sirf ladies makeup, hairstyling, saree draping aur beauty academy courses dete hain. Is issue ke liye aap related department, support ya doctor se sampark karein.`
+        : `I truly understand how difficult that must be, though Deepika Sharma Makeup Studio & Academy only offers ladies' makeup, hairstyling, saree draping, and beauty academy courses. For this issue, please contact the concerned department, doctor, or official support helpline.`;
+    return { reply, suggestedAction: 'none', expression: 'empathetic' };
   }
 
-  if (/\b(weather|mausam|barish|rain|garmi|thandi|temperature|forecast)\b/i.test(q) || /(मौसम|बारिश|गर्मी|ठंड)/.test(query)) {
-    const reply =
-      lang === 'hi'
-        ? `मौसम के हिसाब से प्लानिंग करना ज़रूरी होता है! वैसे हम Deepika Sharma Makeup Studio & Academy में ब्राइडल/पार्टी मेकअप और एकेडमी कोर्स देते हैं — सटीक मौसम अपडेट के लिए कृपया Google Weather या मौसम ऐप देखें।`
-        : lang === 'hinglish'
-        ? `Mausam ke hisaab se plan karna zaroori hota hai! Waise hum Deepika Sharma Makeup Studio & Academy mein bridal/party makeup aur academy courses dete hain — live mausam updates ke liye aap Weather app ya Google par check karein.`
-        : `It's always smart to check the weather before making plans! Since we focus on bridal/party makeup and beauty academy courses here, please check your weather app or Google for live forecasts.`;
-    return { reply, suggestedAction: 'none' };
-  }
-
+  // 4. Unrelated Services / Items (photocopy, printout, recharge, bank, tickets, food, repair, etc.)
   if (
-    /\b(train|flight|irctc|ticket|bus|metro|cab|uber|ola|hotel|movie|film|song|gaana|cricket|ipl|score|match|news|joke|chutkula|math|calculate|solve|coding|code|python|javascript|homework|exam|politics|election|modi|rahul|president|prime minister|capital of|recipe|khana kaise|stock|crypto|bitcoin|trivia)\b/i.test(
+    /\b(photocopy|photo copy|xerox|printout|print out|print|printing|scan|stationery|pen|notebook|recharge|mobile bill|wifi|broadband|dth|sim|jio|airtel|vodafone|network|bank|atm|loan|account|ifsc|train|flight|irctc|ticket|bus|metro|cab|uber|ola|hotel|food|khana|pizza|burger|biryani|chai|coffee|cake|grocery|ration|sabzi|medicine|dawai|repair|plumber|electrician|mechanic|ac repair|mobile repair|laptop|courier|delivery|order|amazon|flipkart|movie|film|song|gaana|cricket|ipl|score|match|news|joke|chutkula|math|calculate|solve|coding|code|python|javascript|homework|exam|politics|election|recipe|stock|crypto|bitcoin|trivia|weather|mausam|barish|rain)\b/i.test(
       q
     ) ||
-    /(क्रिकेट|खबर|फिल्म|गाना|चुटकुला|राजनीति|ट्रेन|फ्लाइट|टिकट|रेसिपी)/.test(query)
+    /(फोटोकॉपी|प्रिंटआउट|रिचार्ज|मोबाइल बिल|वाईफाई|सिम|बैंक|ऑर्डर|डिलीवरी|मौसम|बारिश|क्रिकेट|खबर|फिल्म|गाना|चुटकुला|राजनीति|ट्रेन|फ्लाइट|टिकट|रेसिपी|खाना|दवाई|रिपेयर)/.test(
+      query
+    )
   ) {
     const reply =
       lang === 'hi'
-        ? `मैं आपकी बात समझ रही हूँ! लेकिन मैं Deepika Sharma Makeup Studio & Academy की रिसेप्शनिस्ट हूँ और यहाँ ब्राइडल/पार्टी मेकअप, साड़ी ड्रेपिंग, हेयरस्टाइलिंग और एकेडमी कोर्स में मदद करती हूँ। इस विषय के लिए आप संबंधित ऐप या आधिकारिक वेबसाइट पर जा सकती हैं।`
+        ? `माफ़ कीजिए, हम यह सेवा नहीं देते हैं। Deepika Sharma Makeup Studio & Academy में केवल लेडीज़ मेकअप, हेयरस्टाइलिंग, साड़ी ड्रेपिंग और ब्यूटी एकेडमी कोर्स उपलब्ध हैं। इसके लिए कृपया नज़दीकी साइबर कैफे, स्टेशनरी शॉप या संबंधित सर्विस सेंटर से संपर्क करें।`
         : lang === 'hinglish'
-        ? `Main aapki baat samajh rahi hoon! Lekin hum Deepika Sharma Makeup Studio & Academy mein bridal/party makeup, saree draping, hairstyling aur academy courses ki services dete hain. Is topic ke liye aap related official app ya website check kar sakti hain — aur agar kabhi makeup ya course chahiye ho to batayein!`
-        : `I hear you! I'm here specifically to help with Deepika Sharma Makeup Studio & Academy's bridal/party makeup, hairstyling, saree draping, and academy courses. For that topic, the relevant official app or website will be the best place to check—and let me know anytime you need beauty or course details!`;
-    return { reply, suggestedAction: 'none' };
+        ? `Maaf kijiye, hum ye service nahi dete hain. Hum Deepika Sharma Makeup Studio & Academy mein sirf ladies makeup, hairstyling, saree draping aur beauty academy courses provide karte hain. Iske liye aap nazdeeki cyber cafe, stationery shop ya related service center/app se sampark kar sakte hain.`
+        : `Sorry, we don't offer that service here. At Deepika Sharma Makeup Studio & Academy, we only provide ladies' makeup, hairstyling, saree draping, and beauty academy courses. Please visit a nearby cyber cafe, stationery shop, or the relevant service provider.`;
+    return { reply, suggestedAction: 'none', expression: 'polite_decline' };
   }
 
-  // 3. Academy Courses (4-week Basic ₹15,000, 8-week Advanced ₹32,000, 12-week Pro ₹50,000)
+  // 5. Academy Courses (4-week Basic ₹15,000, 8-week Advanced ₹32,000, 12-week Pro ₹50,000)
   if (
     /\b(academy|course|courses|class|classes|sikhe|sikhna|seekh|learn|training|diploma|beautician|fee|fees|duration|certificate|week|weeks)\b/i.test(
       q
@@ -946,10 +956,10 @@ function buildLocalStudioReply(
         : lang === 'hinglish'
         ? `Bahut accha laga ki aap makeup seekhna chahti hain! Humari Lakhpedabagh, Barabanki Academy mein 3 career-focused courses hain:\n• 4-Week Basic Course — ₹15,000\n• 8-Week Advanced Bridal Course — ₹32,000\n• 12-Week Pro Master Course — ₹50,000\nSabhi courses mein live practical training aur QR-verified certificate milta hai. Admission ke liye neeche Book Appointment form bhar dein ya WhatsApp karein (+91 ${phone}).`
         : `We'd love to help you start your beauty career! Our Lakhpedabagh, Barabanki Academy offers:\n• 4-Week Basic Course — ₹15,000\n• 8-Week Advanced Bridal Course — ₹32,000\n• 12-Week Pro Master Course — ₹50,000\nAll courses include hands-on practice and a QR-verified certificate. You can tap Book Now below or WhatsApp us on +91 ${phone}!`;
-    return { reply, suggestedAction: 'open_booking' };
+    return { reply, suggestedAction: 'open_booking', expression: 'happy' };
   }
 
-  // 4. Location / Address / Map / Timings
+  // 6. Location / Address / Map / Timings
   if (
     /\b(address|location|where|kahan|kaha|direction|map|reach|timing|timings|open|close|hours|time|lakhpedabagh|barabanki|akash palace)\b/i.test(
       q
@@ -962,10 +972,10 @@ function buildLocalStudioReply(
         : lang === 'hinglish'
         ? `Aapka humesha swagat hai! Humara studio address hai:\n${studioAddr}\nTiming: ${content.openingHours || 'Open Daily · 10:00 AM – 8:00 PM (By Appointment)'}.\nNeeche directions link par click karein ya aane se pehle WhatsApp (+91 ${phone}) par message kar dein.`
         : `You're always welcome to visit us! Our studio is located at:\n${studioAddr}\nHours: ${content.openingHours || 'Open Daily · 10:00 AM – 8:00 PM (By Appointment)'}.\nUse the directions link below or message us on WhatsApp (+91 ${phone}) before visiting!`;
-    return { reply, suggestedAction: 'share_map' };
+    return { reply, suggestedAction: 'share_map', expression: 'happy' };
   }
 
-  // 5. UPI QR Advance Booking / Payment / Appointment Booking
+  // 7. UPI QR Advance Booking / Payment / Appointment Booking
   if (
     /\b(upi|qr|advance|payment|pay|book|booking|appointment|slot|slots|reserve|date|lock|confirm)\b/i.test(
       q
@@ -978,10 +988,10 @@ function buildLocalStudioReply(
         : lang === 'hinglish'
         ? `Bilkul! Aapki date lock karne ke liye maine neeche Booking Form open kar diya hai. Slot confirm karne ke liye UPI QR advance booking available hai — form submit karte hi humari team WhatsApp (+91 ${phone}) par UPI QR details aur final confirmation share kar degi!`
         : `I'd love to lock your date! I've opened the Booking Form below. Advance confirmation via UPI QR is available—once you submit your details, our team will share the UPI QR and confirm your slot on WhatsApp (+91 ${phone}).`;
-    return { reply, suggestedAction: 'open_booking' };
+    return { reply, suggestedAction: 'open_booking', expression: 'happy' };
   }
 
-  // 6. Hairstyling & Saree / Dupatta Draping
+  // 8. Hairstyling & Saree / Dupatta Draping
   if (
     /\b(hair|hairstyle|hairstyling|bun|curl|curls|braid|floral|gajra|saree|sari|draping|dupatta|pleat|lehenga)\b/i.test(
       q
@@ -994,10 +1004,10 @@ function buildLocalStudioReply(
         : lang === 'hinglish'
         ? `Ji bilkul! Hum bridal aur party functions ke liye custom Hairstyling (floral bun, open curls, braids, accessory setting) aur neat Saree/Dupatta Draping provide karte hain. Aapki outfit aur face shape ke according style set kiya jata hai. Book karne ke liye neeche Book Appointment press karein ya WhatsApp karein (+91 ${phone}).`
         : `Yes, of course! We provide custom Hairstyling (floral bridal buns, soft open curls, braids, accessory setting) and precision Saree & Dupatta Draping tailored to your outfit and face shape. Book below or message us on WhatsApp (+91 ${phone})!`;
-    return { reply, suggestedAction: 'open_booking' };
+    return { reply, suggestedAction: 'open_booking', expression: 'happy' };
   }
 
-  // 7. Google Reviews / Ratings
+  // 9. Google Reviews / Ratings
   if (/\b(review|reviews|rating|ratings|feedback|star|stars)\b/i.test(q)) {
     const ratingInfo = reviews.overallRatingText
       ? ` (${reviews.overallRatingText}${reviews.totalReviewsText ? `, ${reviews.totalReviewsText}` : ''})`
@@ -1008,10 +1018,10 @@ function buildLocalStudioReply(
         : lang === 'hinglish'
         ? `Humari real brides aur clients ke genuine Google Reviews${ratingInfo} aap neeche diye gaye link par dekh sakti hain!`
         : `You can read genuine Google Reviews from our brides and clients${ratingInfo} using the link below!`;
-    return { reply, suggestedAction: 'share_reviews' };
+    return { reply, suggestedAction: 'share_reviews', expression: 'happy' };
   }
 
-  // 8. Skin Concerns (acne / pimples / sensitive / oily / dry)
+  // 10. Skin Concerns (acne / pimples / sensitive / oily / dry)
   if (/\b(pimple|pimples|acne|sensitive|oily|dry|dark spot|marks|skin|daag|muhase)\b/i.test(q)) {
     const reply =
       lang === 'hi'
@@ -1019,10 +1029,10 @@ function buildLocalStudioReply(
         : lang === 'hinglish'
         ? `Bilkul tension mat lijiye! Deepika ji aapki skin type (oily/dry/acne-prone/sensitive) ke hisaab se gentle skin prep, clean hygienic brushes aur breathable branded products use karti hain taki makeup natural aur flawless lage. Personal consultation ke liye WhatsApp karein (+91 ${phone}).`
         : `Please don't worry at all! Every look begins with gentle prep tailored to oily, dry, sensitive, or acne-prone skin using hygienic brushes and breathable branded products for a smooth, natural finish. Feel free to consult us on WhatsApp (+91 ${phone}).`;
-    return { reply, suggestedAction: 'none' };
+    return { reply, suggestedAction: 'none', expression: 'happy' };
   }
 
-  // 9. Bridal, HD, Airbrush, Engagement, Party & Prices
+  // 11. Bridal, HD, Airbrush, Engagement, Party & Prices
   if (
     /\b(bridal|bride|hd|airbrush|engagement|ring|reception|party|haldi|mehndi|mehendi|sangeet|price|prices|cost|rate|rates|charge|charges|package|packages|pre-bridal|prebridal|makeup)\b/i.test(
       q
@@ -1046,10 +1056,10 @@ function buildLocalStudioReply(
         : lang === 'hinglish'
         ? `Humare studio mein Bridal (HD & Airbrush), Engagement, Reception, Party, Haldi/Mehndi aur Pre-Bridal packages milte hain:\n${serviceLines}\nHar look aapki skin tone, outfit aur function timing ke according customize hota hai. Apni event date bataiye ya neeche Book Now / WhatsApp (+91 ${phone}) karein!`
         : `Here are our signature makeup & pre-bridal packages (HD & Airbrush Bridal, Engagement, Reception, Party, Haldi/Mehndi):\n${serviceLines}\nEvery look is customized for your skin tone, outfit, and lighting. Share your event date, tap Book Now below, or WhatsApp us on +91 ${phone}!`;
-    return { reply, suggestedAction: 'open_booking' };
+    return { reply, suggestedAction: 'open_booking', expression: 'happy' };
   }
 
-  // 10. Contact / Phone / WhatsApp
+  // 12. Contact / Phone / WhatsApp
   if (/\b(phone|number|call|contact|whatsapp|instagram|insta)\b/i.test(q)) {
     const reply =
       lang === 'hi'
@@ -1057,17 +1067,17 @@ function buildLocalStudioReply(
         : lang === 'hinglish'
         ? `Aap humse seedhe Call ya WhatsApp par +91 ${phone} par baat kar sakti hain! Instagram: ${content.instagramHandle}.`
         : `You can reach us anytime on Call or WhatsApp at +91 ${phone}. Instagram: ${content.instagramHandle}.`;
-    return { reply, suggestedAction: 'none' };
+    return { reply, suggestedAction: 'none', expression: 'happy' };
   }
 
-  // 11. Warm General / Casual Greeting Fallback
+  // 13. Non-greeting unmatched fallback (never return generic welcome message!)
   const reply =
     lang === 'hi'
-      ? `नमस्ते! Deepika Sharma Makeup Studio & Academy (लखपेड़ाबाग, बाराबंकी) में आपका दिल से स्वागत है। मैं आपकी ब्राइडल मेकअप (HD & Airbrush), एंगेजमेंट/पार्टी लुक, साड़ी ड्रेपिंग, हेयरस्टाइलिंग, एकेडमी कोर्स (₹15,000 / ₹32,000 / ₹50,000) या UPI QR एडवांस बुकिंग में मदद कर सकती हूँ — बताइए कैसे मदद करूँ?`
+      ? `माफ़ कीजिए, हम Deepika Sharma Makeup Studio & Academy (लखपेड़ाबाग, बाराबंकी) में केवल लेडीज़ मेकअप, हेयरस्टाइलिंग, साड़ी ड्रेपिंग और ब्यूटी एकेडमी कोर्स की सेवाएँ देते हैं। अगर आपको ब्राइडल/पार्टी मेकअप या कोर्स की जानकारी चाहिए तो बताइए या WhatsApp करें: +91 ${phone}`
       : lang === 'hinglish'
-      ? `Namaste! Main Deepika Sharma Makeup Studio & Academy (Lakhpedabagh, Barabanki) ki receptionist hoon. Main aapki Bridal Makeup (HD & Airbrush), Engagement/Party look, Hairstyling, Saree Draping, Academy Courses (₹15,000 / ₹32,000 / ₹50,000) ya UPI QR advance booking mein madad kar sakti hoon. Bataiye, aaj kya dekhna chahti hain?`
-      : `Hello! Warm welcome to Deepika Sharma Makeup Studio & Academy (Lakhpedabagh, Barabanki). I can help you with Bridal Makeup (HD & Airbrush), Engagement/Party glam, Hairstyling, Saree Draping, Academy Courses (₹15,000 / ₹32,000 / ₹50,000), studio location, or UPI QR advance booking. How can I assist you today?`;
-  return { reply, suggestedAction: 'none' };
+      ? `Maaf kijiye, hum Deepika Sharma Makeup Studio & Academy (Lakhpedabagh, Barabanki) mein sirf ladies makeup, hairstyling, saree draping aur beauty academy courses provide karte hain. Agar aapko bridal/party makeup, courses ya booking ki jaankari chahiye to zaroor bataiye ya WhatsApp karein: +91 ${phone}`
+      : `Sorry, at Deepika Sharma Makeup Studio & Academy (Lakhpedabagh, Barabanki) we only provide ladies' makeup, hairstyling, saree draping, and beauty academy courses. Please let me know if you need bridal/party makeup, course details, or WhatsApp us on +91 ${phone}!`;
+  return { reply, suggestedAction: 'none', expression: 'polite_decline' };
 }
 
 async function tryDirectGeminiClientReply(
@@ -1075,8 +1085,12 @@ async function tryDirectGeminiClientReply(
   content: WebsiteContentCMS,
   services: VerifiedServiceItem[],
   maps: GoogleMapsCMS
-): Promise<{ reply: string; suggestedAction: string } | null> {
-  const apiKey = (import.meta.env.VITE_GEMINI_API_KEY || '').trim();
+): Promise<{ reply: string; suggestedAction: string; expression: ReplyMood } | null> {
+  const apiKey = (
+    import.meta.env.VITE_GEMINI_API_KEY ||
+    import.meta.env.VITE_GOOGLE_API_KEY ||
+    ''
+  ).trim();
   if (!apiKey) return null;
 
   try {
@@ -1091,24 +1105,25 @@ async function tryDirectGeminiClientReply(
       })
       .join('\n');
 
-    const systemPrompt = `You are a smart, warm, empathetic human receptionist for Deepika Sharma Makeup Studio & Academy in Lakhpedabagh, Barabanki, UP (Phone/WhatsApp: +91 ${content.phoneDisplay || '9580494058'}, Address: ${maps.studioAddress || content.address}).
+    const systemPrompt = `You are the smart, warm, empathetic female AI receptionist for Deepika Sharma Makeup Studio & Academy (Lakhpedabagh, Barabanki, Uttar Pradesh). Phone/WhatsApp: 9580494058.
+- Always reply in the exact same language as the user (Hinglish -> Hinglish, Hindi -> Hindi, English -> English). Never return a generic welcome message unless the user only says hi/hello/namaste.
+- Handle any question intelligently based on context:
+  1. Problems/Complaints unrelated to makeup (e.g., electricity bill, loss, health, stress): Set expression to empathetic, briefly show understanding for their specific issue, then politely state that we are a makeup studio & academy and guide them to the right place.
+  2. Unrelated services/items (e.g., photocopy, printout, recharge, bank, train ticket, food, repair): Set expression to polite_decline, politely say we don't offer that specific item/service, mention what we do offer, and suggest where they can get it (e.g., cyber cafe/stationery shop).
+  3. Men's grooming/services: Set expression to polite_decline, politely explain we only provide ladies makeup, hairstyling, saree draping, and beauty academy services.
+  4. Studio & Academy queries: Set expression to happy, answer accurately about Bridal (HD & Airbrush), Engagement, Party Makeup, Saree Draping, Hairstyling, Academy courses (4-week Basic ₹15,000, 8-week Advanced ₹32,000, 12-week Pro ₹50,000), Lakhpedabagh Barabanki location, UPI QR advance booking, Book Appointment form, and WhatsApp (9580494058).
+- Keep replies natural, helpful, and concise (2–4 lines).
 
-CONVERSATION RULES:
-1. Match the user's exact language and script naturally (Hinglish, Hindi Devanagari, or English). Sound genuinely warm and human—concise (2-4 natural sentences), never robotic.
-2. OFF-TOPIC QUERIES (bijli bill, recharge, complaints, weather, bank, courier, trivia, random chat):
-   - First show brief genuine empathy for what they mentioned.
-   - Then politely state what Deepika Sharma Makeup Studio & Academy does (bridal/party makeup & academy courses).
-   - Finally guide them to the right place (e.g., bijli office/official portal for electricity bill, telecom app/customer care for recharge, weather app for weather, related department for complaints).
-   - Tone example: "Bijli bill ki pareshani samajh sakti hoon, lekin hum Deepika Sharma Makeup Studio & Academy mein bridal/party makeup aur academy courses dete hain. Bijli bill ke liye aap bijli office ya official portal se sampark karein."
-3. MEN'S SERVICES QUERIES (men's salon, groom, dulha, beard, shave, haircut for men):
-   - Politely decline warmly: "Hum sirf ladies makeup, hairstyling, saree draping aur beauty academy services provide karte hain. Men's grooming services yahan available nahi hain." (Match language.)
-4. STUDIO & ACADEMY KNOWLEDGE:
-   - Services: Bridal (HD & Airbrush), Engagement, Party Makeup, Haldi/Mehndi, Saree Draping, Hairstyling.
+Studio Address: ${maps.studioAddress || content.address}
+Phone/WhatsApp: +91 ${content.phoneDisplay || '9580494058'}
+Current Services:
 ${enabledList}
-   - Academy Courses: 4-week Basic (₹15,000), 8-week Advanced Bridal (₹32,000), 12-week Pro Master (₹50,000) with practical training & QR-verified certificates.
-   - Location: Lakhpedabagh, Barabanki (LB0738, Lakhpedabagh Rd, behind Akash Palace, UP 225001). Open daily 10 AM – 8 PM by appointment.
-   - Booking: Inline Book Now form, UPI QR advance booking available, confirm via WhatsApp +91 ${content.phoneDisplay || '9580494058'}.
-5. Never invent unverified prices or medical claims.`;
+
+Return strictly valid JSON with exactly these two keys:
+{
+  "expression": "happy | empathetic | polite_decline | idle",
+  "reply": "natural, concise Hinglish/Hindi/English answer"
+}`;
 
     const contents = history.slice(-10).map((m) => ({
       role: m.role === 'user' ? 'user' : 'model',
@@ -1116,13 +1131,16 @@ ${enabledList}
     }));
 
     const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: systemPrompt }] },
           contents,
+          generationConfig: {
+            responseMimeType: 'application/json',
+          },
         }),
       }
     );
@@ -1130,19 +1148,44 @@ ${enabledList}
     const data = (await res.json()) as {
       candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
     };
-    const text = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-    if (!text) return null;
+    const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+    if (!rawText) return null;
 
     const latestUser = history[history.length - 1]?.text || '';
-    const action = /(address|location|map|direction|kahan|kaha)/i.test(latestUser)
-      ? 'share_map'
-      : /(review|rating)/i.test(latestUser)
-      ? 'share_reviews'
-      : /(book|appointment|slot|upi|advance|course|academy)/i.test(latestUser)
-      ? 'open_booking'
-      : 'none';
+    const cleanedJson = rawText
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/\s*```$/i, '')
+      .trim();
 
-    return { reply: text, suggestedAction: action };
+    let parsedReply = '';
+    let parsedExpr: ReplyMood | null = null;
+    try {
+      const parsed = JSON.parse(cleanedJson) as { expression?: unknown; reply?: unknown };
+      if (typeof parsed.reply === 'string' && parsed.reply.trim()) {
+        parsedReply = parsed.reply.trim();
+      }
+      parsedExpr = normalizeReplyMood(parsed.expression);
+    } catch {
+      parsedReply = cleanedJson;
+    }
+
+    if (!parsedReply) return null;
+
+    const action =
+      parsedExpr === 'happy' &&
+      /(address|location|map|direction|kahan|kaha)/i.test(latestUser)
+        ? 'share_map'
+        : parsedExpr === 'happy' && /(review|rating)/i.test(latestUser)
+        ? 'share_reviews'
+        : parsedExpr === 'happy' && /(book|appointment|slot|upi|advance|course|academy)/i.test(latestUser)
+        ? 'open_booking'
+        : 'none';
+
+    return {
+      reply: parsedReply,
+      suggestedAction: action,
+      expression: parsedExpr || inferExpressionFromReply(latestUser, parsedReply, action),
+    };
   } catch {
     return null;
   }
@@ -1283,9 +1326,8 @@ export const StudioChatbot: React.FC<StudioChatbotProps> = ({
           action: result.suggestedAction,
         },
       ]);
-      triggerSpeakThenMood(
-        inferExpressionFromReply(clean, result.reply, result.suggestedAction)
-      );
+      if (exprTimerRef.current) clearTimeout(exprTimerRef.current);
+      setExpression(result.expression);
     } catch {
       const fallback = buildLocalStudioReply(clean, content, services, maps, reviews);
       setMessages((prev) => [
@@ -1298,9 +1340,8 @@ export const StudioChatbot: React.FC<StudioChatbotProps> = ({
           action: fallback.suggestedAction,
         },
       ]);
-      triggerSpeakThenMood(
-        inferExpressionFromReply(clean, fallback.reply, fallback.suggestedAction)
-      );
+      if (exprTimerRef.current) clearTimeout(exprTimerRef.current);
+      setExpression(fallback.expression);
     } finally {
       setLoading(false);
     }
