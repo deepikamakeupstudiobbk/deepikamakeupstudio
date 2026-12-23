@@ -247,7 +247,7 @@ export async function publishCmsToSupabase<
           drive_file_id: item.driveFileId as string,
           preview_url: item.src,
           category: item.category || 'Bridal Makeup',
-          title: item.title || 'Studio Look',
+          title: item.title || '',
           media_type: item.mediaType === 'video' ? 'video' : 'image',
           folder_name: item.category || 'Gallery',
         })
