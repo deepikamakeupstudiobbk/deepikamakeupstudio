@@ -9,45 +9,31 @@ import {
 } from '../types/studio';
 import {
   STUDIO_BOOKINGS_CACHE_KEY,
+  clearPersistentAdminSession,
+  ensureAdminPinRecord,
+  fetchAdminPinRecord,
   fetchDraftCmsFromSupabase,
   fetchPublishedCmsFromSupabase,
   publishCmsToSupabase,
+  readPersistentAdminSession,
   saveDraftCmsToSupabase,
+  updateAdminPinWithAuth,
+  verifyAdminPinInput,
 } from './supabaseClient';
 
 export type AdminRole = 'Owner' | 'Manager';
 
-async function parseJsonOrThrow<T>(res: Response): Promise<T> {
-  const text = await res.text();
-  let data: Record<string, unknown> = {};
-  try {
-    data = text ? (JSON.parse(text) as Record<string, unknown>) : {};
-  } catch {
-    throw new Error(text || `Request failed with status ${res.status}`);
-  }
-  if (!res.ok) {
-    throw new Error(String(data.error || `Request failed with status ${res.status}`));
-  }
-  return data as unknown as T;
-}
+const ADMIN_PROFILE_CACHE_KEY = 'ds_studio_admin_profile_v1';
+const ADMIN_SECRETS_STATUS_KEY = 'ds_studio_secrets_meta_v1';
 
-function authHeaders(token: string): Record<string, string> {
-  return {
-    'Content-Type': 'application/json',
-    Authorization: `Bearer ${token}`,
-  };
-}
-
-function isStaticHostingRuntime(): boolean {
-  if (typeof window === 'undefined') return false;
-  const host = window.location.hostname.toLowerCase();
-  return (
-    host.endsWith('.pages.dev') ||
-    host.endsWith('.github.io') ||
-    host.endsWith('.netlify.app') ||
-    host.endsWith('.vercel.app')
-  );
-}
+const DEFAULT_ADMIN_PROFILE: AdminProfileInfo = {
+  displayName: 'Deepika Sharma',
+  roleTitle: 'Founder & Lead Makeup Artist',
+  email: 'deepikamakeupstudiobbk@gmail.com',
+  phone: '9580494058',
+  bio: 'Lead Bridal Makeup Artist & Academy Director at Deepika Sharma Makeup Studio & Academy, Lakhpedabagh, Barabanki.',
+  studioBranch: 'Lakhpedabagh, Barabanki (Main Studio)',
+};
 
 function readLocalBookings(): StudioBookingRecord[] {
   try {
@@ -68,7 +54,27 @@ function writeLocalBookings(list: StudioBookingRecord[]): void {
   }
 }
 
-// ---------------- PUBLIC APIs (Supabase + localStorage, ZERO /api/* 405 errors) ----------------
+function readLocalAdminProfile(): AdminProfileInfo {
+  try {
+    const raw = localStorage.getItem(ADMIN_PROFILE_CACHE_KEY);
+    if (!raw) return DEFAULT_ADMIN_PROFILE;
+    const parsed = JSON.parse(raw) as Partial<AdminProfileInfo>;
+    return { ...DEFAULT_ADMIN_PROFILE, ...parsed };
+  } catch {
+    return DEFAULT_ADMIN_PROFILE;
+  }
+}
+
+function writeLocalAdminProfile(profile: AdminProfileInfo): void {
+  try {
+    localStorage.setItem(ADMIN_PROFILE_CACHE_KEY, JSON.stringify(profile));
+  } catch {
+    // Ignore storage quota issues
+  }
+}
+
+// ---------------- PUBLIC CMS & BOOKINGS (100% Supabase + localStorage) ----------------
+
 export async function fetchPublicCms(
   previewDraft = false,
   _token?: string
@@ -161,61 +167,88 @@ export async function sendChatbotMessage(
   };
 }
 
-// ---------------- ADMIN AUTH ----------------
+// ---------------- ADMIN 6-DIGIT PIN AUTH (Supabase + localStorage, no expiry) ----------------
+
 export async function fetchAdminAuthStatus(): Promise<{
-  mode: 'env' | 'claimed' | 'unclaimed' | 'cloud-static';
+  mode: 'cloud-pin' | 'cloud-static';
   configured: boolean;
   hasManagerRole: boolean;
   passcodeUpdatedAt?: string | null;
+  isDefaultPin?: boolean;
 }> {
-  if (isStaticHostingRuntime()) {
-    return {
-      mode: 'cloud-static',
-      configured: true,
-      hasManagerRole: false,
-      passcodeUpdatedAt: null,
-    };
-  }
-  const res = await fetch('/api/admin/status');
-  return parseJsonOrThrow(res);
+  const existing = await fetchAdminPinRecord();
+  const record = existing || (await ensureAdminPinRecord());
+  return {
+    mode: 'cloud-pin',
+    configured: true,
+    hasManagerRole: false,
+    passcodeUpdatedAt: record.updatedAt || null,
+    isDefaultPin: Boolean(record.isDefault),
+  };
 }
 
 export async function setupAdminPasscode(
   passcode: string
-): Promise<{ token: string; role: AdminRole }> {
-  const res = await fetch('/api/admin/setup', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ passcode }),
-  });
-  return parseJsonOrThrow(res);
+): Promise<{ token: string; role: AdminRole; passcodeUpdatedAt: string }> {
+  const { record } = await updateAdminPinWithAuth(passcode, { verifiedByGoogle: true });
+  return {
+    token: 'CLOUD_STATIC_PIN',
+    role: 'Owner',
+    passcodeUpdatedAt: record.updatedAt,
+  };
 }
 
 export async function loginAdmin(
-  passcode: string
-): Promise<{ token: string; role: AdminRole }> {
-  const res = await fetch('/api/admin/login', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ passcode }),
-  });
-  return parseJsonOrThrow(res);
+  pin: string
+): Promise<{
+  token: string;
+  role: AdminRole;
+  isDefaultPin: boolean;
+  passcodeUpdatedAt: string | null;
+}> {
+  const check = await verifyAdminPinInput(pin);
+  if (!check.ok || !check.record) {
+    throw new Error(check.error || 'Incorrect 6-digit PIN.');
+  }
+  return {
+    token: 'CLOUD_STATIC_PIN',
+    role: 'Owner',
+    isDefaultPin: Boolean(check.isDefault),
+    passcodeUpdatedAt: check.record.updatedAt || null,
+  };
 }
 
 export async function verifyAdminToken(
   token: string
 ): Promise<{ valid: boolean; role?: AdminRole }> {
-  if (token === 'CLOUD_STATIC_GDRIVE') {
+  if (token === 'CLOUD_STATIC_GDRIVE' || token === 'CLOUD_STATIC_PIN') {
     return { valid: true, role: 'Owner' };
   }
-  const res = await fetch('/api/admin/verify', {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  if (!res.ok) return { valid: false };
-  return res.json();
+  const saved = readPersistentAdminSession();
+  if (saved) {
+    return { valid: true, role: saved.role };
+  }
+  return { valid: false };
 }
 
-// ---------------- ADMIN CMS & APPOINTMENTS (Supabase + localStorage) ----------------
+export async function changeAdminPin(payload: {
+  currentPin?: string;
+  newPin: string;
+  verifiedByGoogle?: boolean;
+}): Promise<{ ok: boolean; passcodeUpdatedAt: string; syncedToCloud: boolean }> {
+  const { record, syncedToCloud } = await updateAdminPinWithAuth(payload.newPin, {
+    currentPin: payload.currentPin,
+    verifiedByGoogle: payload.verifiedByGoogle,
+  });
+  return {
+    ok: true,
+    passcodeUpdatedAt: record.updatedAt,
+    syncedToCloud,
+  };
+}
+
+// ---------------- ADMIN CMS & APPOINTMENTS (100% Supabase + localStorage) ----------------
+
 export async function fetchAdminCmsWorkspace(
   _token: string,
   fallbackCms?: StudioCMSData
@@ -240,14 +273,7 @@ export async function fetchAdminCmsWorkspace(
     role: 'Owner',
     draft: resolvedDraft,
     published: resolvedPublished,
-    adminProfile: {
-      displayName: 'Deepika Sharma',
-      roleTitle: 'Founder & Lead Makeup Artist',
-      email: 'deepikamakeupstudiobbk@gmail.com',
-      phone: '9580494058',
-      bio: 'Lead Bridal Makeup Artist & Academy Director at Deepika Sharma Makeup Studio & Academy, Lakhpedabagh, Barabanki.',
-      studioBranch: 'Lakhpedabagh, Barabanki (Main Studio)',
-    },
+    adminProfile: readLocalAdminProfile(),
     appointments: readLocalBookings(),
     notifications: [],
     conversations: [],
@@ -256,18 +282,11 @@ export async function fetchAdminCmsWorkspace(
 }
 
 export async function updateAdminProfile(
-  token: string,
+  _token: string,
   profile: AdminProfileInfo
 ): Promise<{ adminProfile: AdminProfileInfo }> {
-  if (token === 'CLOUD_STATIC_GDRIVE' || isStaticHostingRuntime()) {
-    return { adminProfile: profile };
-  }
-  const res = await fetch('/api/admin/profile', {
-    method: 'PUT',
-    headers: authHeaders(token),
-    body: JSON.stringify(profile),
-  });
-  return parseJsonOrThrow(res);
+  writeLocalAdminProfile(profile);
+  return { adminProfile: profile };
 }
 
 export async function saveAdminDraft(
@@ -285,9 +304,9 @@ export async function publishAdminCms(
 }
 
 export async function uploadStudioFile(
-  token: string,
+  _token: string,
   file: File,
-  folder: 'gallery' | 'certificates' | 'services' | 'banner'
+  _folder: 'gallery' | 'certificates' | 'services' | 'banner'
 ): Promise<{
   url: string;
   localUrl: string;
@@ -301,108 +320,64 @@ export async function uploadStudioFile(
     reader.readAsDataURL(file);
   });
 
-  if (token === 'CLOUD_STATIC_GDRIVE' || isStaticHostingRuntime()) {
-    return {
-      url: base64Data,
-      localUrl: base64Data,
-      fileName: file.name,
-      fileType: file.type === 'application/pdf' ? 'pdf' : 'image',
-    };
-  }
-
-  const res = await fetch('/api/upload', {
-    method: 'POST',
-    headers: authHeaders(token),
-    body: JSON.stringify({
-      fileName: file.name,
-      mimeType: file.type,
-      base64Data,
-      folder,
-    }),
-  });
-  return parseJsonOrThrow(res);
+  return {
+    url: base64Data,
+    localUrl: base64Data,
+    fileName: file.name,
+    fileType: file.type === 'application/pdf' ? 'pdf' : 'image',
+  };
 }
 
 export async function fetchAdminStudioBookings(
-  token: string
+  _token: string
 ): Promise<{ bookings: StudioBookingRecord[] }> {
-  if (token === 'CLOUD_STATIC_GDRIVE' || isStaticHostingRuntime()) {
-    return { bookings: readLocalBookings() };
-  }
-  const res = await fetch('/api/admin/bookings', {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  return parseJsonOrThrow(res);
+  return { bookings: readLocalBookings() };
 }
 
 export async function createAdminStudioBooking(
-  token: string,
+  _token: string,
   payload: Partial<StudioBookingRecord>
 ): Promise<{ booking: StudioBookingRecord }> {
-  if (token === 'CLOUD_STATIC_GDRIVE' || isStaticHostingRuntime()) {
-    const booking: StudioBookingRecord = {
-      id: payload.id || `BK-${Math.floor(1000 + Math.random() * 9000)}`,
-      client: String(payload.client || '').trim(),
-      mobile: String(payload.mobile || '').replace(/\D/g, '').slice(-10),
-      eventDate: String(payload.eventDate || ''),
-      package: String(payload.package || 'HD Bridal Makeup'),
-      workflowStatus: (payload.workflowStatus || 'New Booking') as BookingWorkflowStatus,
-      eventLocation: String(payload.eventLocation || ''),
-      notes: String(payload.notes || ''),
-      source: payload.source === 'chatbot' ? 'chatbot' : 'website',
-      createdAt: payload.createdAt || new Date().toISOString(),
-    };
-    const next = [booking, ...readLocalBookings()];
-    writeLocalBookings(next);
-    return { booking };
-  }
-  const res = await fetch('/api/admin/bookings', {
-    method: 'POST',
-    headers: authHeaders(token),
-    body: JSON.stringify(payload),
-  });
-  return parseJsonOrThrow(res);
+  const booking: StudioBookingRecord = {
+    id: payload.id || `BK-${Math.floor(1000 + Math.random() * 9000)}`,
+    client: String(payload.client || '').trim(),
+    mobile: String(payload.mobile || '').replace(/\D/g, '').slice(-10),
+    eventDate: String(payload.eventDate || ''),
+    package: String(payload.package || 'HD Bridal Makeup'),
+    workflowStatus: (payload.workflowStatus || 'New Booking') as BookingWorkflowStatus,
+    eventLocation: String(payload.eventLocation || ''),
+    notes: String(payload.notes || ''),
+    source: payload.source === 'chatbot' ? 'chatbot' : 'website',
+    createdAt: payload.createdAt || new Date().toISOString(),
+  };
+  const next = [booking, ...readLocalBookings()];
+  writeLocalBookings(next);
+  return { booking };
 }
 
 export async function updateAdminStudioBooking(
-  token: string,
+  _token: string,
   id: string,
   updates: Partial<StudioBookingRecord> & { workflowStatus?: BookingWorkflowStatus }
 ): Promise<{ booking: StudioBookingRecord }> {
-  if (token === 'CLOUD_STATIC_GDRIVE' || isStaticHostingRuntime()) {
-    const list = readLocalBookings();
-    const idx = list.findIndex((b) => b.id === id);
-    if (idx === -1) {
-      throw new Error('Booking not found in local records.');
-    }
-    const updated: StudioBookingRecord = { ...list[idx], ...updates, id };
-    list[idx] = updated;
-    writeLocalBookings(list);
-    return { booking: updated };
+  const list = readLocalBookings();
+  const idx = list.findIndex((b) => b.id === id);
+  if (idx === -1) {
+    throw new Error('Booking not found in studio records.');
   }
-  const res = await fetch(`/api/admin/bookings/${encodeURIComponent(id)}`, {
-    method: 'PATCH',
-    headers: authHeaders(token),
-    body: JSON.stringify(updates),
-  });
-  return parseJsonOrThrow(res);
+  const updated: StudioBookingRecord = { ...list[idx], ...updates, id };
+  list[idx] = updated;
+  writeLocalBookings(list);
+  return { booking: updated };
 }
 
-export async function deleteAdminStudioBooking(token: string, id: string): Promise<void> {
-  if (token === 'CLOUD_STATIC_GDRIVE' || isStaticHostingRuntime()) {
-    const next = readLocalBookings().filter((b) => b.id !== id);
-    writeLocalBookings(next);
-    return;
-  }
-  const res = await fetch(`/api/admin/bookings/${encodeURIComponent(id)}`, {
-    method: 'DELETE',
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  await parseJsonOrThrow(res);
+export async function deleteAdminStudioBooking(_token: string, id: string): Promise<void> {
+  const next = readLocalBookings().filter((b) => b.id !== id);
+  writeLocalBookings(next);
 }
 
 export async function saveAdminSecrets(
-  token: string,
+  _token: string,
   secrets: {
     googleMapsApiKey?: string;
     geminiApiKey?: string;
@@ -410,19 +385,24 @@ export async function saveAdminSecrets(
     notificationEmail?: string;
   }
 ): Promise<{ ok: boolean; hasCustomApiKey: boolean; hasCustomProviderKey: boolean }> {
-  if (token === 'CLOUD_STATIC_GDRIVE' || isStaticHostingRuntime()) {
-    return {
-      ok: true,
-      hasCustomApiKey: Boolean(secrets.googleMapsApiKey),
-      hasCustomProviderKey: Boolean(secrets.geminiApiKey),
-    };
+  try {
+    localStorage.setItem(
+      ADMIN_SECRETS_STATUS_KEY,
+      JSON.stringify({
+        hasCustomApiKey: Boolean(secrets.googleMapsApiKey),
+        hasCustomProviderKey: Boolean(secrets.geminiApiKey),
+        notificationEmail: secrets.notificationEmail || '',
+        updatedAt: new Date().toISOString(),
+      })
+    );
+  } catch {
+    // Ignore storage issues
   }
-  const res = await fetch('/api/admin/secrets', {
-    method: 'POST',
-    headers: authHeaders(token),
-    body: JSON.stringify(secrets),
-  });
-  return parseJsonOrThrow(res);
+  return {
+    ok: true,
+    hasCustomApiKey: Boolean(secrets.googleMapsApiKey),
+    hasCustomProviderKey: Boolean(secrets.geminiApiKey),
+  };
 }
 
 export async function updateAdminRoles(
@@ -439,83 +419,61 @@ export async function updateAdminRoles(
   passcodeUpdatedAt?: string | null;
   token?: string;
 }> {
-  if (token === 'CLOUD_STATIC_GDRIVE' || isStaticHostingRuntime()) {
+  if (payload.newOwnerPasscode) {
+    const res = await changeAdminPin({
+      currentPin: payload.currentPasscode,
+      newPin: payload.newOwnerPasscode,
+      verifiedByGoogle: token === 'CLOUD_STATIC_GDRIVE',
+    });
     return {
       ok: true,
       hasManagerRole: false,
-      passcodeUpdatedAt: new Date().toISOString(),
+      passcodeUpdatedAt: res.passcodeUpdatedAt,
       token,
     };
   }
-  const res = await fetch('/api/admin/roles', {
-    method: 'POST',
-    headers: authHeaders(token),
-    body: JSON.stringify(payload),
-  });
-  return parseJsonOrThrow(res);
+  return {
+    ok: true,
+    hasManagerRole: false,
+    passcodeUpdatedAt: new Date().toISOString(),
+    token,
+  };
 }
 
 export async function revokeOtherAdminSessions(
   token: string
 ): Promise<{ ok: boolean; token: string }> {
-  if (token === 'CLOUD_STATIC_GDRIVE' || isStaticHostingRuntime()) {
-    return { ok: true, token };
-  }
-  const res = await fetch('/api/admin/logout-all', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  return parseJsonOrThrow(res);
+  clearPersistentAdminSession();
+  return { ok: true, token };
 }
 
-export async function markAdminNotificationsRead(token: string): Promise<void> {
-  if (token === 'CLOUD_STATIC_GDRIVE' || isStaticHostingRuntime()) {
-    return;
-  }
-  await fetch('/api/admin/notifications/read', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}` },
-  });
+export async function markAdminNotificationsRead(_token: string): Promise<void> {
+  // No-op on static hosting (notifications are purely client-side)
 }
 
-export async function downloadCmsBackup(token: string): Promise<Record<string, unknown>> {
-  if (token === 'CLOUD_STATIC_GDRIVE' || isStaticHostingRuntime()) {
-    const [draft, published] = await Promise.all([
-      fetchDraftCmsFromSupabase<StudioCMSData>(),
-      fetchPublishedCmsFromSupabase<StudioCMSData>(),
-    ]);
-    return {
-      exportedAt: new Date().toISOString(),
-      draft,
-      published,
-      bookings: readLocalBookings(),
-    };
-  }
-  const res = await fetch('/api/admin/backup', {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  return parseJsonOrThrow(res);
+export async function downloadCmsBackup(_token: string): Promise<Record<string, unknown>> {
+  const [draft, published] = await Promise.all([
+    fetchDraftCmsFromSupabase<StudioCMSData>(),
+    fetchPublishedCmsFromSupabase<StudioCMSData>(),
+  ]);
+  return {
+    exportedAt: new Date().toISOString(),
+    draft,
+    published,
+    bookings: readLocalBookings(),
+  };
 }
 
 export async function restoreCmsBackup(
-  token: string,
+  _token: string,
   payload: Record<string, unknown>
 ): Promise<void> {
-  if (token === 'CLOUD_STATIC_GDRIVE' || isStaticHostingRuntime()) {
-    if (payload.published && typeof payload.published === 'object') {
-      await publishCmsToSupabase(payload.published as StudioCMSData);
-    } else if (payload.draft && typeof payload.draft === 'object') {
-      await saveDraftCmsToSupabase(payload.draft as StudioCMSData);
-    }
-    if (Array.isArray(payload.bookings)) {
-      writeLocalBookings(payload.bookings as StudioBookingRecord[]);
-    }
-    return;
+  if (payload.published && typeof payload.published === 'object') {
+    await publishCmsToSupabase(payload.published as StudioCMSData);
+  } else if (payload.draft && typeof payload.draft === 'object') {
+    await saveDraftCmsToSupabase(payload.draft as StudioCMSData);
   }
-  const res = await fetch('/api/admin/restore', {
-    method: 'POST',
-    headers: authHeaders(token),
-    body: JSON.stringify(payload),
-  });
-  await parseJsonOrThrow(res);
+  if (Array.isArray(payload.bookings)) {
+    writeLocalBookings(payload.bookings as StudioBookingRecord[]);
+  }
 }
