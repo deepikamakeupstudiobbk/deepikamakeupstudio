@@ -21,6 +21,7 @@ import {
   WHY_CHOOSE_US,
 } from '../data/originalStudioData';
 import { assetUrl } from '../lib/assetUrl';
+import { getDisplayGalleryCaption, getDisplayGalleryTitle } from '../lib/studioApi';
 import { AcademyCourseRecord, PageRoute, StudioCMSData } from '../types/studio';
 import { AcademySection } from './AcademySection';
 import { BeforeAfterSlider } from './BeforeAfterSlider';
@@ -138,32 +139,8 @@ export const HomePage: React.FC<PageProps> = ({ cms, onNavigate, onVerifyCertifi
         </div>
       </section>
 
-      {/* Featured Services */}
-      <section className="border-y border-[#D4AF37]/15 bg-[#11100E] py-12 sm:py-16 lg:py-20 dark:bg-[#11100E]">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="mx-auto mb-8 sm:mb-12 max-w-2xl text-center">
-            <p className="text-xs uppercase tracking-[0.24em] text-[#D4AF37] dark:text-[#D4AF37] font-medium">
-              Our Artistry Menu
-            </p>
-            <h2 className="mt-2 font-display text-3xl sm:text-4xl lg:text-5xl font-semibold text-[#FAF7F2] dark:text-[#FAF7F2]">
-              Signature Makeup &amp; Styling Services
-            </h2>
-            <p className="mt-3 text-sm sm:text-base leading-relaxed text-[#FAF7F2]/75 dark:text-[#FAF7F2]/75">
-              Verified studio services tailored for weddings, engagements, receptions, Haldi,
-              Mehndi, and celebratory gatherings.
-            </p>
-          </div>
-
-          <ServicesSection
-            services={services}
-            onNavigate={(route) => onNavigate(route)}
-            onBookService={(srv) => onNavigate('/book', srv)}
-          />
-        </div>
-      </section>
-
       {/* Bridal Transformations (Before & After Slider) */}
-      <section className="bg-[#0A0A0A] py-12 sm:py-16 lg:py-20 dark:bg-[#0A0A0A]">
+      <section className="border-y border-[#D4AF37]/15 bg-[#11100E] py-12 sm:py-16 lg:py-20 dark:bg-[#11100E]">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <div className="mx-auto mb-8 sm:mb-12 max-w-2xl text-center">
             <p className="text-xs uppercase tracking-[0.24em] text-[#D4AF37] dark:text-[#D4AF37] font-medium">
@@ -183,6 +160,30 @@ export const HomePage: React.FC<PageProps> = ({ cms, onNavigate, onVerifyCertifi
             compact
             onBookTransform={(look) => onNavigate('/book', look)}
             onViewAll={() => onNavigate('/transformations')}
+          />
+        </div>
+      </section>
+
+      {/* Featured Services */}
+      <section className="bg-[#0A0A0A] py-12 sm:py-16 lg:py-20 dark:bg-[#0A0A0A]">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+          <div className="mx-auto mb-8 sm:mb-12 max-w-2xl text-center">
+            <p className="text-xs uppercase tracking-[0.24em] text-[#D4AF37] dark:text-[#D4AF37] font-medium">
+              Our Artistry Menu
+            </p>
+            <h2 className="mt-2 font-display text-3xl sm:text-4xl lg:text-5xl font-semibold text-[#FAF7F2] dark:text-[#FAF7F2]">
+              Signature Makeup &amp; Styling Services
+            </h2>
+            <p className="mt-3 text-sm sm:text-base leading-relaxed text-[#FAF7F2]/75 dark:text-[#FAF7F2]/75">
+              Verified studio services tailored for weddings, engagements, receptions, Haldi,
+              Mehndi, and celebratory gatherings.
+            </p>
+          </div>
+
+          <ServicesSection
+            services={services}
+            onNavigate={(route) => onNavigate(route)}
+            onBookService={(srv) => onNavigate('/book', srv)}
           />
         </div>
       </section>
@@ -612,28 +613,39 @@ export const BridalMakeupPage: React.FC<PageProps> = ({ cms, onNavigate }) => {
               Real Brides Dressed by Deepika Sharma
             </h2>
             <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-              {bridalPhotos.map((item) => (
-                <figure
-                  key={item.id}
-                  className="overflow-hidden rounded-2xl border border-[#D4AF37]/25 bg-[#11100E] dark:bg-[#141210]"
-                >
-                  <img
-                    src={item.src}
-                    alt={item.alt}
-                    loading="lazy"
-                    referrerPolicy="no-referrer"
-                    className="aspect-[3/4] w-full object-cover object-top"
-                  />
-                  <figcaption className="p-4">
-                    <h3 className="font-display text-xl font-semibold text-[#FAF7F2] dark:text-[#FAF7F2]">
-                      {item.title}
-                    </h3>
-                    <p className="mt-1 text-xs text-[#FAF7F2]/75 dark:text-[#FAF7F2]/75">
-                      {item.caption}
-                    </p>
-                  </figcaption>
-                </figure>
-              ))}
+              {bridalPhotos.map((item) => {
+                const displayTitle = getDisplayGalleryTitle(item.title);
+                const displayCaption = getDisplayGalleryCaption(item.caption);
+                return (
+                  <figure
+                    key={item.id}
+                    className="overflow-hidden rounded-2xl border border-[#D4AF37]/25 bg-[#11100E] dark:bg-[#141210]"
+                  >
+                    <img
+                      src={item.src}
+                      alt={item.alt || displayTitle || item.category}
+                      loading="lazy"
+                      referrerPolicy="no-referrer"
+                      className="aspect-[3/4] w-full object-cover object-top"
+                    />
+                    <figcaption className="p-4">
+                      <p className="text-[11px] uppercase tracking-[0.18em] text-[#D4AF37] dark:text-[#D4AF37]">
+                        {item.category}
+                      </p>
+                      {displayTitle && (
+                        <h3 className="mt-1 font-display text-xl font-semibold text-[#FAF7F2] dark:text-[#FAF7F2]">
+                          {displayTitle}
+                        </h3>
+                      )}
+                      {displayCaption && (
+                        <p className="mt-1 text-xs text-[#FAF7F2]/75 dark:text-[#FAF7F2]/75">
+                          {displayCaption}
+                        </p>
+                      )}
+                    </figcaption>
+                  </figure>
+                );
+              })}
             </div>
           </div>
         </div>
@@ -740,31 +752,39 @@ export const PartyMakeupPage: React.FC<PageProps> = ({ cms, onNavigate }) => {
               Party, Engagement &amp; Reception Portfolio
             </h2>
             <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-              {partyPhotos.map((item) => (
-                <figure
-                  key={item.id}
-                  className="overflow-hidden rounded-2xl border border-[#D4AF37]/25 bg-[#11100E] dark:bg-[#141210]"
-                >
-                  <img
-                    src={item.src}
-                    alt={item.alt}
-                    loading="lazy"
-                    referrerPolicy="no-referrer"
-                    className="aspect-[3/4] w-full object-cover object-top"
-                  />
-                  <figcaption className="p-4">
-                    <p className="text-[11px] uppercase tracking-[0.18em] text-[#D4AF37] dark:text-[#D4AF37]">
-                      {item.category}
-                    </p>
-                    <h3 className="mt-1 font-display text-xl font-semibold text-[#FAF7F2] dark:text-[#FAF7F2]">
-                      {item.title}
-                    </h3>
-                    <p className="mt-1 text-xs text-[#FAF7F2]/75 dark:text-[#FAF7F2]/75">
-                      {item.caption}
-                    </p>
-                  </figcaption>
-                </figure>
-              ))}
+              {partyPhotos.map((item) => {
+                const displayTitle = getDisplayGalleryTitle(item.title);
+                const displayCaption = getDisplayGalleryCaption(item.caption);
+                return (
+                  <figure
+                    key={item.id}
+                    className="overflow-hidden rounded-2xl border border-[#D4AF37]/25 bg-[#11100E] dark:bg-[#141210]"
+                  >
+                    <img
+                      src={item.src}
+                      alt={item.alt || displayTitle || item.category}
+                      loading="lazy"
+                      referrerPolicy="no-referrer"
+                      className="aspect-[3/4] w-full object-cover object-top"
+                    />
+                    <figcaption className="p-4">
+                      <p className="text-[11px] uppercase tracking-[0.18em] text-[#D4AF37] dark:text-[#D4AF37]">
+                        {item.category}
+                      </p>
+                      {displayTitle && (
+                        <h3 className="mt-1 font-display text-xl font-semibold text-[#FAF7F2] dark:text-[#FAF7F2]">
+                          {displayTitle}
+                        </h3>
+                      )}
+                      {displayCaption && (
+                        <p className="mt-1 text-xs text-[#FAF7F2]/75 dark:text-[#FAF7F2]/75">
+                          {displayCaption}
+                        </p>
+                      )}
+                    </figcaption>
+                  </figure>
+                );
+              })}
             </div>
           </div>
         </div>
