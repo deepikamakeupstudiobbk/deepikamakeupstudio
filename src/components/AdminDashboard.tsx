@@ -65,6 +65,7 @@ import {
   downloadCmsBackup,
   fetchAdminAuthStatus,
   fetchAdminCmsWorkspace,
+  getDisplayGalleryTitle,
   loginAdmin,
   markAdminNotificationsRead,
   publishAdminCms,
@@ -653,8 +654,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         const mediaType: 'image' | 'video' =
           uploadedDrive.mediaType === 'video' || f.type.startsWith('video/') ? 'video' : 'image';
         const directUrl = buildDrivePreviewUrl(uploadedDrive.id, mediaType);
-        const cleanTitle =
-          f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim() || 'Studio Look';
+        const cleanTitle = getDisplayGalleryTitle(
+          f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim()
+        );
 
         try {
           await saveSupabaseGalleryMedia({
@@ -673,9 +675,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           id: `drv-${Date.now()}-${i}`,
           src: directUrl,
           title: cleanTitle,
-          caption: `Uploaded to Studio Google Drive (${STUDIO_CONFIG.ADMIN_GDRIVE_EMAIL}).`,
+          caption: '',
           category: chosenCategory,
-          alt: cleanTitle,
+          alt: cleanTitle || chosenCategory,
           framing: 'top',
           sortOrder: baseSort + i + 1,
           mediaType,
@@ -797,9 +799,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
 
     const resolvedSrc = buildDrivePreviewUrl(fileId, driveMediaType);
-    const cleanTitle =
-      driveTitleInput.trim() ||
-      (driveMediaType === 'video' ? 'Studio Video Showcase' : 'Google Drive Studio Look');
+    const cleanTitle = getDisplayGalleryTitle(driveTitleInput.trim());
     const chosenCategory = uploadTargetCategory || 'Bridal Makeup';
 
     try {
@@ -823,9 +823,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           id: `drv-${Date.now()}`,
           src: resolvedSrc,
           title: cleanTitle,
-          caption: `Hosted on studio Google Drive (${STUDIO_CONFIG.ADMIN_GDRIVE_EMAIL}).`,
+          caption: '',
           category: chosenCategory,
-          alt: cleanTitle,
+          alt: cleanTitle || chosenCategory,
           framing: 'top',
           sortOrder: 1,
           mediaType: driveMediaType,
@@ -1834,16 +1834,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               defaultCategory: uploadTargetCategory || 'Bridal Makeup',
                               allowVideo: true,
                               onSelect: (media) => {
+                                const cleanTitle = getDisplayGalleryTitle(media.title);
                                 mutateDraft((p) => ({
                                   ...p,
                                   gallery: [
                                     {
                                       id: `drv-${Date.now()}`,
                                       src: media.previewUrl,
-                                      title: media.title,
-                                      caption: `Synced from Studio Google Drive (${STUDIO_CONFIG.ADMIN_GDRIVE_EMAIL}).`,
+                                      title: cleanTitle,
+                                      caption: '',
                                       category: media.category,
-                                      alt: media.title,
+                                      alt: cleanTitle || media.category,
                                       framing: 'top',
                                       sortOrder: 1,
                                       mediaType: media.mediaType,
@@ -1853,7 +1854,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                   ],
                                 }));
                                 showSuccess(
-                                  `"${media.title}" added from Google Drive. Tap "Publish & Update Website" to go live.`
+                                  `${cleanTitle ? `"${cleanTitle}"` : 'Drive media'} added from Google Drive. Tap "Publish & Update Website" to go live.`
                                 );
                               },
                             })
