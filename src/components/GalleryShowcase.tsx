@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, X, ZoomIn } from 'lucide-react';
 import { getDriveImageFallbackUrl } from '../lib/googleDrive';
+import { getDisplayGalleryCaption, getDisplayGalleryTitle } from '../lib/studioApi';
 import { GalleryCategory, OriginalGalleryItem } from '../types/studio';
 
 interface GalleryShowcaseProps {
@@ -100,66 +101,75 @@ export const GalleryShowcase: React.FC<GalleryShowcaseProps> = ({
 
       {/* Portrait Grid Preserving Natural Proportions (3:4 vertical framing with object-top) */}
       <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
-        {filteredItems.map((item, idx) => (
-          <figure
-            key={item.id}
-            className="group relative flex flex-col overflow-hidden rounded-2xl border border-[#D4AF37]/25 bg-[#141210] gold-foil-border"
-          >
-            <button
-              type="button"
-              onClick={() => setLightboxIndex(idx)}
-              aria-label={`Open full view of ${item.title}`}
-              className="relative block w-full overflow-hidden cursor-zoom-in text-left"
+        {filteredItems.map((item, idx) => {
+          const displayTitle = getDisplayGalleryTitle(item.title);
+          const displayCaption = getDisplayGalleryCaption(item.caption);
+          const accessibleLabel = displayTitle || item.category || 'Studio Look';
+          return (
+            <figure
+              key={item.id}
+              className="group relative flex flex-col overflow-hidden rounded-2xl border border-[#D4AF37]/25 bg-[#141210] gold-foil-border"
             >
-              {item.mediaType === 'video' ? (
-                <iframe
-                  src={item.src}
-                  title={item.alt || item.title}
-                  allow="autoplay"
-                  className="aspect-[3/4] w-full border-0 bg-black"
+              <button
+                type="button"
+                onClick={() => setLightboxIndex(idx)}
+                aria-label={`Open full view of ${accessibleLabel}`}
+                className="relative block w-full overflow-hidden cursor-zoom-in text-left"
+              >
+                {item.mediaType === 'video' ? (
+                  <iframe
+                    src={item.src}
+                    title={item.alt || accessibleLabel}
+                    allow="autoplay"
+                    className="aspect-[3/4] w-full border-0 bg-black"
+                  />
+                ) : (
+                  <img
+                    src={item.src}
+                    alt={item.alt || accessibleLabel}
+                    loading="lazy"
+                    referrerPolicy="no-referrer"
+                    onError={(e) => {
+                      const fallback = getDriveImageFallbackUrl(
+                        e.currentTarget.currentSrc || e.currentTarget.src,
+                        item.driveFileId
+                      );
+                      if (fallback && e.currentTarget.src !== fallback) {
+                        e.currentTarget.src = fallback;
+                      }
+                    }}
+                    className={`aspect-[3/4] w-full object-cover ${
+                      item.framing === 'center' ? 'object-center' : 'object-top'
+                    } transition-transform duration-500 group-hover:scale-[1.03]`}
+                  />
+                )}
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#141210]/85 via-transparent to-transparent opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity duration-300"
                 />
-              ) : (
-                <img
-                  src={item.src}
-                  alt={item.alt || item.title}
-                  loading="lazy"
-                  referrerPolicy="no-referrer"
-                  onError={(e) => {
-                    const fallback = getDriveImageFallbackUrl(
-                      e.currentTarget.currentSrc || e.currentTarget.src,
-                      item.driveFileId
-                    );
-                    if (fallback && e.currentTarget.src !== fallback) {
-                      e.currentTarget.src = fallback;
-                    }
-                  }}
-                  className={`aspect-[3/4] w-full object-cover ${
-                    item.framing === 'center' ? 'object-center' : 'object-top'
-                  } transition-transform duration-500 group-hover:scale-[1.03]`}
-                />
-              )}
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#141210]/85 via-transparent to-transparent opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity duration-300"
-              />
-              <span className="pointer-events-none absolute right-3 top-3 inline-flex h-9 w-9 items-center justify-center rounded-full bg-[#141210]/70 text-[#E6C86E] opacity-0 group-hover:opacity-100 transition-opacity">
-                <ZoomIn className="h-4 w-4" />
-              </span>
-            </button>
+                <span className="pointer-events-none absolute right-3 top-3 inline-flex h-9 w-9 items-center justify-center rounded-full bg-[#141210]/70 text-[#E6C86E] opacity-0 group-hover:opacity-100 transition-opacity">
+                  <ZoomIn className="h-4 w-4" />
+                </span>
+              </button>
 
-            <figcaption className="flex-1 p-5">
-              <p className="text-[11px] uppercase tracking-[0.18em] text-[#D4AF37]">
-                {item.category}
-              </p>
-              <h3 className="mt-1 font-display text-xl font-semibold text-[#FAF7F2]">
-                {item.title}
-              </h3>
-              <p className="mt-1.5 text-xs sm:text-sm leading-relaxed text-[#FAF7F2]/70">
-                {item.caption}
-              </p>
-            </figcaption>
-          </figure>
-        ))}
+              <figcaption className="flex-1 p-4 sm:p-5">
+                <p className="text-[11px] uppercase tracking-[0.18em] text-[#D4AF37]">
+                  {item.category}
+                </p>
+                {displayTitle && (
+                  <h3 className="mt-1 font-display text-xl font-semibold text-[#FAF7F2]">
+                    {displayTitle}
+                  </h3>
+                )}
+                {displayCaption && (
+                  <p className="mt-1.5 text-xs sm:text-sm leading-relaxed text-[#FAF7F2]/70">
+                    {displayCaption}
+                  </p>
+                )}
+              </figcaption>
+            </figure>
+          );
+        })}
       </div>
 
       {onViewFullGallery && (
@@ -232,10 +242,16 @@ export const GalleryShowcase: React.FC<GalleryShowcaseProps> = ({
                 <p className="text-xs uppercase tracking-[0.2em] text-[#D4AF37]">
                   {activeLightboxItem.category}
                 </p>
-                <p className="font-display text-lg sm:text-xl font-semibold truncate">
-                  {activeLightboxItem.title}
-                </p>
-                <p className="text-xs text-[#FAF7F2]/70 line-clamp-2">{activeLightboxItem.caption}</p>
+                {getDisplayGalleryTitle(activeLightboxItem.title) && (
+                  <p className="font-display text-lg sm:text-xl font-semibold truncate">
+                    {getDisplayGalleryTitle(activeLightboxItem.title)}
+                  </p>
+                )}
+                {getDisplayGalleryCaption(activeLightboxItem.caption) && (
+                  <p className="text-xs text-[#FAF7F2]/70 line-clamp-2">
+                    {getDisplayGalleryCaption(activeLightboxItem.caption)}
+                  </p>
+                )}
               </div>
 
               <button
