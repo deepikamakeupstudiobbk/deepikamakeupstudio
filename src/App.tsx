@@ -12,7 +12,12 @@ import {
   VERIFIED_SERVICES,
   VERIFIED_TRANSFORMATIONS,
 } from './data/originalStudioData';
-import { AdminRole, fetchPublicCms } from './lib/studioApi';
+import {
+  AdminRole,
+  fetchPublicCms,
+  getDisplayGalleryCaption,
+  getDisplayGalleryTitle,
+} from './lib/studioApi';
 import { signOutGoogleDrive } from './lib/googleDrive';
 import {
   clearPersistentAdminSession,
@@ -288,34 +293,48 @@ export default function App() {
   // Merge Supabase gallery_media items ahead of CMS gallery items without duplicating driveFileId
   const mergedCms = useMemo<StudioCMSData>(() => {
     const resolvedTeam = teamOverride || cms.team || DEFAULT_STUDIO_TEAM;
+    const cleanedCmsGallery: OriginalGalleryItem[] = cms.gallery.map((g) => {
+      const cleanTitle = getDisplayGalleryTitle(g.title);
+      return {
+        ...g,
+        title: cleanTitle,
+        caption: getDisplayGalleryCaption(g.caption),
+        alt: getDisplayGalleryTitle(g.alt) || cleanTitle || g.category || 'Studio Look',
+      };
+    });
+
     if (supabaseGallery.length === 0) {
       return {
         ...cms,
         team: resolvedTeam,
+        gallery: cleanedCmsGallery,
       };
     }
     const existingDriveIds = new Set(
-      cms.gallery.map((g) => g.driveFileId).filter(Boolean) as string[]
+      cleanedCmsGallery.map((g) => g.driveFileId).filter(Boolean) as string[]
     );
     const cloudItems: OriginalGalleryItem[] = supabaseGallery
       .filter((m) => !existingDriveIds.has(m.drive_file_id))
-      .map((m, idx) => ({
-        id: `sb-${m.id}`,
-        src: m.preview_url,
-        title: m.title || 'Studio Look',
-        caption: 'Synced from Studio Google Drive Archive.',
-        category: m.category || 'Bridal Makeup',
-        alt: m.title || 'Deepika Sharma Makeup Studio Look',
-        framing: 'top',
-        sortOrder: idx + 1,
-        mediaType: m.media_type === 'video' ? 'video' : 'image',
-        driveFileId: m.drive_file_id,
-      }));
+      .map((m, idx) => {
+        const cleanTitle = getDisplayGalleryTitle(m.title);
+        return {
+          id: `sb-${m.id}`,
+          src: m.preview_url,
+          title: cleanTitle,
+          caption: '',
+          category: m.category || 'Bridal Makeup',
+          alt: cleanTitle || m.category || 'Deepika Sharma Makeup Studio Look',
+          framing: 'top',
+          sortOrder: idx + 1,
+          mediaType: m.media_type === 'video' ? 'video' : 'image',
+          driveFileId: m.drive_file_id,
+        };
+      });
 
     return {
       ...cms,
       team: resolvedTeam,
-      gallery: cloudItems.length > 0 ? [...cloudItems, ...cms.gallery] : cms.gallery,
+      gallery: cloudItems.length > 0 ? [...cloudItems, ...cleanedCmsGallery] : cleanedCmsGallery,
     };
   }, [cms, supabaseGallery, teamOverride]);
 
