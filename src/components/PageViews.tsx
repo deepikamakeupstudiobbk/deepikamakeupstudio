@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import {
   ArrowRight,
   Award,
@@ -25,7 +25,6 @@ import { getDisplayGalleryCaption, getDisplayGalleryTitle } from '../lib/studioA
 import { AcademyCourseRecord, PageRoute, StudioCMSData } from '../types/studio';
 import { AcademySection } from './AcademySection';
 import { BeforeAfterSlider } from './BeforeAfterSlider';
-import { BookingSection } from './BookingSection';
 import { CertificatesSection } from './CertificatesSection';
 import { GalleryShowcase } from './GalleryShowcase';
 import { GoogleReviewsSection } from './GoogleReviewsSection';
@@ -33,6 +32,10 @@ import { HeroSection } from './HeroSection';
 import { OurTeamSection } from './OurTeamSection';
 import { ServicesSection } from './ServicesSection';
 import { VisitStudioMap } from './VisitStudioMap';
+
+const BookingSection = lazy(() =>
+  import('./BookingSection').then((m) => ({ default: m.BookingSection }))
+);
 
 interface PageProps {
   cms: StudioCMSData;
@@ -53,6 +56,10 @@ const PageHeaderBanner: React.FC<{
     <img
       src={image}
       alt={imageAlt}
+      width={1536}
+      height={1024}
+      loading="lazy"
+      decoding="async"
       referrerPolicy="no-referrer"
       className="absolute inset-0 h-full w-full object-cover opacity-45"
     />
@@ -96,6 +103,10 @@ export const HomePage: React.FC<PageProps> = ({ cms, onNavigate, onVerifyCertifi
                 <img
                   src={content.aboutImage || ORIGINAL_BRAND_ASSETS.artistWithBride}
                   alt="Deepika Sharma giving bridal finishing touches in her Barabanki studio"
+                  width={800}
+                  height={1000}
+                  loading="lazy"
+                  decoding="async"
                   referrerPolicy="no-referrer"
                   className="aspect-[4/5] w-full object-cover object-top"
                 />
@@ -214,18 +225,30 @@ export const HomePage: React.FC<PageProps> = ({ cms, onNavigate, onVerifyCertifi
             </div>
             <div className="lg:col-span-6 grid grid-cols-2 gap-4">
               <img
-                src={assetUrl('/assets/aistudio/IMG-20261216-WA0006_0770924d.jpg')}
+                src={assetUrl('/assets/aistudio/IMG-20261216-WA0006_0770924d.webp')}
                 alt="Happy studio clients dressed in festive pink and crimson glam makeup"
+                width={800}
+                height={600}
+                loading="lazy"
+                decoding="async"
                 className="aspect-[4/3] w-full rounded-2xl object-cover object-top border border-[#D4AF37]/25"
               />
               <img
-                src={assetUrl('/assets/aistudio/IMG_20260814_233333_135_6d1771b1.jpg')}
+                src={assetUrl('/assets/aistudio/IMG_20260814_233333_135_6d1771b1.webp')}
                 alt="Client in royal blue and gold silk saree with long-lasting studio makeup"
+                width={800}
+                height={600}
+                loading="lazy"
+                decoding="async"
                 className="aspect-[4/3] w-full rounded-2xl object-cover object-top border border-[#D4AF37]/25"
               />
               <img
-                src={assetUrl('/assets/aistudio/IMG-20261218-WA0000_001f6d2a.jpg')}
+                src={assetUrl('/assets/aistudio/IMG-20261218-WA0000_001f6d2a.webp')}
                 alt="Evening party glam client with luminous skin finish and soft curls"
+                width={800}
+                height={500}
+                loading="lazy"
+                decoding="async"
                 className="col-span-2 aspect-[4/3] sm:aspect-[16/10] w-full rounded-2xl object-cover object-[50%_22%] border border-[#D4AF37]/25"
               />
             </div>
@@ -348,7 +371,15 @@ export const HomePage: React.FC<PageProps> = ({ cms, onNavigate, onVerifyCertifi
       {/* Booking CTA & Form Section */}
       <section className="border-t border-[#D4AF37]/15 bg-[#0A0A0A] py-12 sm:py-16 lg:py-20 dark:bg-[#0A0A0A]">
         <div className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
-          <BookingSection services={services} content={content} reviewsCms={reviews} />
+          <Suspense
+            fallback={
+              <div className="rounded-3xl border border-[#D4AF37]/25 bg-[#141210] p-8 text-center text-sm text-[#E6C86E]">
+                Loading booking form...
+              </div>
+            }
+          >
+            <BookingSection services={services} content={content} reviewsCms={reviews} />
+          </Suspense>
         </div>
       </section>
     </div>
@@ -374,6 +405,10 @@ export const AboutPage: React.FC<PageProps> = ({ cms, onNavigate }) => {
               <img
                 src={content.aboutImage || ORIGINAL_BRAND_ASSETS.artistWithBride}
                 alt="Deepika Sharma styling a bride at her Barabanki studio"
+                width={600}
+                height={800}
+                loading="lazy"
+                decoding="async"
                 referrerPolicy="no-referrer"
                 className="aspect-[3/4] w-full rounded-3xl object-cover object-top border border-[#D4AF37]/30 shadow-xl"
               />
@@ -446,7 +481,10 @@ export const AboutPage: React.FC<PageProps> = ({ cms, onNavigate }) => {
                   key={idx}
                   src={photo.src}
                   alt={photo.alt}
+                  width={800}
+                  height={600}
                   loading="lazy"
+                  decoding="async"
                   className="aspect-[4/3] w-full rounded-2xl object-cover border border-[#D4AF37]/25"
                 />
               ))}
@@ -624,7 +662,10 @@ export const BridalMakeupPage: React.FC<PageProps> = ({ cms, onNavigate }) => {
                     <img
                       src={item.src}
                       alt={item.alt || displayTitle || item.category}
+                      width={600}
+                      height={800}
                       loading="lazy"
+                      decoding="async"
                       referrerPolicy="no-referrer"
                       className="aspect-[3/4] w-full object-cover object-top"
                     />
@@ -763,7 +804,10 @@ export const PartyMakeupPage: React.FC<PageProps> = ({ cms, onNavigate }) => {
                     <img
                       src={item.src}
                       alt={item.alt || displayTitle || item.category}
+                      width={600}
+                      height={800}
                       loading="lazy"
+                      decoding="async"
                       referrerPolicy="no-referrer"
                       className="aspect-[3/4] w-full object-cover object-top"
                     />
@@ -882,7 +926,10 @@ export const TransformationsPage: React.FC<PageProps> = ({ cms, onNavigate }) =>
                     <img
                       src={pair.beforeSrc}
                       alt={pair.beforeAlt}
+                      width={600}
+                      height={800}
                       loading="lazy"
+                      decoding="async"
                       referrerPolicy="no-referrer"
                       className="aspect-[3/4] w-full rounded-xl object-cover object-top"
                     />
@@ -894,7 +941,10 @@ export const TransformationsPage: React.FC<PageProps> = ({ cms, onNavigate }) =>
                     <img
                       src={pair.afterSrc}
                       alt={pair.afterAlt}
+                      width={600}
+                      height={800}
                       loading="lazy"
+                      decoding="async"
                       referrerPolicy="no-referrer"
                       className="aspect-[3/4] w-full rounded-xl object-cover object-top border border-[#D4AF37]/40"
                     />
@@ -1138,7 +1188,15 @@ export const ContactPage: React.FC<PageProps> = ({ cms }) => {
             </div>
 
             <div className="lg:col-span-7">
-              <BookingSection services={services} content={content} reviewsCms={reviews} />
+              <Suspense
+                fallback={
+                  <div className="rounded-3xl border border-[#D4AF37]/25 bg-[#141210] p-8 text-center text-sm text-[#E6C86E]">
+                    Loading booking form...
+                  </div>
+                }
+              >
+                <BookingSection services={services} content={content} reviewsCms={reviews} />
+              </Suspense>
             </div>
           </div>
 
@@ -1172,12 +1230,20 @@ export const BookPage: React.FC<PageProps> = ({ cms, presetService }) => {
 
       <section className="bg-[#0A0A0A] py-12 sm:py-16 lg:py-20 dark:bg-[#0A0A0A]">
         <div className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8 space-y-8">
-          <BookingSection
-            services={services}
-            content={content}
-            reviewsCms={reviews}
-            defaultService={presetService}
-          />
+          <Suspense
+            fallback={
+              <div className="rounded-3xl border border-[#D4AF37]/25 bg-[#141210] p-8 text-center text-sm text-[#E6C86E]">
+                Loading booking form...
+              </div>
+            }
+          >
+            <BookingSection
+              services={services}
+              content={content}
+              reviewsCms={reviews}
+              defaultService={presetService}
+            />
+          </Suspense>
 
           <div className="flex flex-col items-center justify-between gap-4 rounded-2xl border border-[#D4AF37]/25 bg-[#11100E] p-6 sm:flex-row dark:bg-[#141210]">
             <div className="flex items-center gap-3">
