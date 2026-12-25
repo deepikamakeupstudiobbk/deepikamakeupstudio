@@ -42,12 +42,11 @@ import {
 } from 'lucide-react';
 import { STUDIO_CONFIG } from '../config';
 import { DEFAULT_ACADEMY_COURSES } from '../data/academyCoursesData';
-import { DEFAULT_STUDIO_TEAM } from '../data/originalStudioData';
-import { assetUrl } from '../lib/assetUrl';
+import { DEFAULT_STUDIO_TEAM, ORIGINAL_BRAND_ASSETS } from '../data/originalStudioData';
+import { assetUrl, handleStudioImageError, resolveStudioImageUrl } from '../lib/assetUrl';
 import {
   buildDrivePreviewUrl,
   extractDriveFileId,
-  getDriveImageFallbackUrl,
   getStoredDriveToken,
   signInWithGoogleDrive,
   uploadFileToDrive,
@@ -1557,10 +1556,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       </label>
                       <div className="flex flex-wrap items-center gap-2.5">
                         <img
-                          src={draft.content.heroImage}
+                          key={draft.content.heroImage || 'hero-default'}
+                          src={resolveStudioImageUrl(
+                            draft.content.heroImage,
+                            ORIGINAL_BRAND_ASSETS.heroBridal
+                          )}
                           alt="Hero Preview"
                           referrerPolicy="no-referrer"
-                          className="h-16 w-24 rounded-lg object-cover border border-[#D4AF37]/30"
+                          onError={(e) =>
+                            handleStudioImageError(
+                              e,
+                              draft.content.heroImage,
+                              ORIGINAL_BRAND_ASSETS.heroBridal
+                            )
+                          }
+                          className="w-24 h-16 rounded-lg object-cover border border-[#D4AF37]/30"
                         />
                         <button
                           type="button"
@@ -1614,10 +1624,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       </label>
                       <div className="flex flex-wrap items-center gap-2.5">
                         <img
-                          src={draft.content.aboutImage}
+                          key={draft.content.aboutImage || 'about-default'}
+                          src={resolveStudioImageUrl(
+                            draft.content.aboutImage,
+                            ORIGINAL_BRAND_ASSETS.artistWithBride
+                          )}
                           alt="About Preview"
                           referrerPolicy="no-referrer"
-                          className="h-16 w-20 rounded-lg object-cover border border-[#D4AF37]/30"
+                          onError={(e) =>
+                            handleStudioImageError(
+                              e,
+                              draft.content.aboutImage,
+                              ORIGINAL_BRAND_ASSETS.artistWithBride
+                            )
+                          }
+                          className="w-24 h-16 rounded-lg object-cover object-top border border-[#D4AF37]/30"
                         />
                         <button
                           type="button"
@@ -1942,18 +1963,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             />
                           ) : (
                             <img
-                              src={item.src}
+                              src={resolveStudioImageUrl(
+                                item.src,
+                                ORIGINAL_BRAND_ASSETS.artistWithBride
+                              )}
                               alt={item.title}
                               referrerPolicy="no-referrer"
-                              onError={(e) => {
-                                const fb = getDriveImageFallbackUrl(
-                                  e.currentTarget.currentSrc || e.currentTarget.src,
+                              onError={(e) =>
+                                handleStudioImageError(
+                                  e,
+                                  item.src,
+                                  ORIGINAL_BRAND_ASSETS.artistWithBride,
                                   item.driveFileId
-                                );
-                                if (fb && e.currentTarget.src !== fb) {
-                                  e.currentTarget.src = fb;
-                                }
-                              }}
+                                )
+                              }
                               className="aspect-[4/3] w-full object-cover object-top"
                             />
                           )}
@@ -2143,9 +2166,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
                         {galleryPreviewIds[item.id] && (
                           <img
-                            src={item.src}
+                            src={resolveStudioImageUrl(
+                              item.src,
+                              ORIGINAL_BRAND_ASSETS.artistWithBride
+                            )}
                             alt={item.title}
                             referrerPolicy="no-referrer"
+                            onError={(e) =>
+                              handleStudioImageError(
+                                e,
+                                item.src,
+                                ORIGINAL_BRAND_ASSETS.artistWithBride,
+                                item.driveFileId
+                              )
+                            }
                             className="w-full rounded-lg object-contain max-h-64 border border-[#D4AF37]/30"
                           />
                         )}
@@ -2314,9 +2348,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
                           <div className="lg:col-span-3 space-y-2">
                             <img
-                              src={srv.image}
+                              src={resolveStudioImageUrl(
+                                srv.image,
+                                ORIGINAL_BRAND_ASSETS.artistWithBride
+                              )}
                               alt={srv.title}
                               referrerPolicy="no-referrer"
+                              onError={(e) =>
+                                handleStudioImageError(
+                                  e,
+                                  srv.image,
+                                  ORIGINAL_BRAND_ASSETS.artistWithBride
+                                )
+                              }
                               className="aspect-[4/3] w-full rounded-xl object-cover object-top border border-[#D4AF37]/25"
                             />
                             <button
