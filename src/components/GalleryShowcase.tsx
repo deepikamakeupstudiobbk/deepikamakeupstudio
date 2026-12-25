@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, X, ZoomIn } from 'lucide-react';
-import { getDriveImageFallbackUrl } from '../lib/googleDrive';
+import { ORIGINAL_BRAND_ASSETS } from '../data/originalStudioData';
+import { handleStudioImageError, resolveStudioImageUrl } from '../lib/assetUrl';
 import { getDisplayGalleryCaption, getDisplayGalleryTitle } from '../lib/studioApi';
 import { GalleryCategory, OriginalGalleryItem } from '../types/studio';
 
@@ -125,22 +126,21 @@ export const GalleryShowcase: React.FC<GalleryShowcaseProps> = ({
                   />
                 ) : (
                   <img
-                    src={item.src}
+                    src={resolveStudioImageUrl(item.src, ORIGINAL_BRAND_ASSETS.artistWithBride)}
                     alt={item.alt || accessibleLabel}
                     width={600}
                     height={800}
                     loading="lazy"
                     decoding="async"
                     referrerPolicy="no-referrer"
-                    onError={(e) => {
-                      const fallback = getDriveImageFallbackUrl(
-                        e.currentTarget.currentSrc || e.currentTarget.src,
+                    onError={(e) =>
+                      handleStudioImageError(
+                        e,
+                        item.src,
+                        ORIGINAL_BRAND_ASSETS.artistWithBride,
                         item.driveFileId
-                      );
-                      if (fallback && e.currentTarget.src !== fallback) {
-                        e.currentTarget.src = fallback;
-                      }
-                    }}
+                      )
+                    }
                     className={`aspect-[3/4] w-full object-cover ${
                       item.framing === 'center' ? 'object-center' : 'object-top'
                     } transition-transform duration-500 group-hover:scale-[1.03]`}
@@ -212,21 +212,23 @@ export const GalleryShowcase: React.FC<GalleryShowcaseProps> = ({
             </div>
 
             <img
-              src={activeLightboxItem.src}
+              src={resolveStudioImageUrl(
+                activeLightboxItem.src,
+                ORIGINAL_BRAND_ASSETS.artistWithBride
+              )}
               alt={activeLightboxItem.alt || activeLightboxItem.title}
               width={800}
               height={1067}
               decoding="async"
               referrerPolicy="no-referrer"
-              onError={(e) => {
-                const fallback = getDriveImageFallbackUrl(
-                  e.currentTarget.currentSrc || e.currentTarget.src,
+              onError={(e) =>
+                handleStudioImageError(
+                  e,
+                  activeLightboxItem.src,
+                  ORIGINAL_BRAND_ASSETS.artistWithBride,
                   activeLightboxItem.driveFileId
-                );
-                if (fallback && e.currentTarget.src !== fallback) {
-                  e.currentTarget.src = fallback;
-                }
-              }}
+                )
+              }
               className="max-h-[70dvh] max-w-full w-auto rounded-xl object-contain border border-[#D4AF37]/30 shadow-2xl"
             />
 
