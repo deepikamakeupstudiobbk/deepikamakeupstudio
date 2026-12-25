@@ -1437,7 +1437,7 @@ export const StudioChatbot: React.FC<StudioChatbotProps> = ({
             exit={{ opacity: 0, y: 16, scale: 0.96 }}
             transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
             aria-label={windowTitle}
-            className="fixed right-3 bottom-3 sm:right-6 sm:bottom-6 z-50 flex h-[min(600px,calc(100dvh-24px))] w-[calc(100vw-1.5rem)] max-w-[400px] flex-col overflow-hidden rounded-2xl border border-[#D4AF37]/50 bg-[#0E0D0C] text-[#FAF7F2] shadow-[0_24px_60px_-12px_rgba(0,0,0,0.8)]"
+            className="fixed right-2 bottom-2 sm:right-6 sm:bottom-6 z-50 flex h-[min(600px,calc(100dvh-16px))] max-h-[90dvh] w-[calc(100vw-1rem)] max-w-[400px] flex-col overflow-hidden rounded-2xl border border-[#D4AF37]/50 bg-[#0E0D0C] text-[#FAF7F2] shadow-[0_24px_60px_-12px_rgba(0,0,0,0.8)]"
           >
             {/* Header */}
             <div className="flex items-center justify-between gap-3 border-b border-[#D4AF37]/25 bg-[#141210] px-4 py-3 text-[#FAF7F2] shrink-0">
