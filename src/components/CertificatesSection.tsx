@@ -72,17 +72,21 @@ export const CertificatesSection: React.FC<CertificatesSectionProps> = ({
                   issueDate: 'Sample Credential · QR Verified',
                   description:
                     'Official studio-issued Certificate of Completion featuring unique QR verification, duration, training hours, and founder/trainer endorsements.',
-                  fileUrl: assetUrl('/assets/aistudio/IMG-20260718-WA0004_a3226b19.jpg'),
+                  fileUrl: assetUrl('/assets/aistudio/IMG-20260718-WA0004_a3226b19.webp'),
                   fileType: 'image',
-                  fileName: 'Official_Sample_Certificate_Format.jpg',
+                  fileName: 'Official_Sample_Certificate_Format.webp',
                   createdAt: new Date().toISOString(),
                 })
               }
               className="group relative block w-full overflow-hidden rounded-2xl border border-[#D4AF37]/40 bg-[#0A0A0A] cursor-pointer text-left"
             >
               <img
-                src={assetUrl('/assets/aistudio/IMG-20260718-WA0004_a3226b19.jpg')}
+                src={assetUrl('/assets/aistudio/IMG-20260718-WA0004_a3226b19.webp')}
                 alt="Official Sample Certificate Format of Deepika Sharma Makeup Studio & Academy"
+                width={1400}
+                height={989}
+                loading="lazy"
+                decoding="async"
                 className="aspect-[1120/792] w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
               />
               <span className="absolute right-3 bottom-3 inline-flex items-center gap-1.5 rounded-full bg-[#141210]/90 px-3 py-1.5 text-[11px] font-medium text-[#E6C86E] border border-[#D4AF37]/35">
@@ -113,9 +117,9 @@ export const CertificatesSection: React.FC<CertificatesSectionProps> = ({
                     issueDate: 'Sample Credential · QR Verified',
                     description:
                       'Official studio-issued Certificate of Completion featuring unique QR verification.',
-                    fileUrl: assetUrl('/assets/aistudio/IMG-20260718-WA0004_a3226b19.jpg'),
+                    fileUrl: assetUrl('/assets/aistudio/IMG-20260718-WA0004_a3226b19.webp'),
                     fileType: 'image',
-                    fileName: 'Official_Sample_Certificate_Format.jpg',
+                    fileName: 'Official_Sample_Certificate_Format.webp',
                     createdAt: new Date().toISOString(),
                   })
                 }
@@ -163,6 +167,10 @@ export const CertificatesSection: React.FC<CertificatesSectionProps> = ({
                   <img
                     src={cert.fileUrl}
                     alt={cert.name}
+                    width={800}
+                    height={600}
+                    loading="lazy"
+                    decoding="async"
                     className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                   />
                 )}
@@ -258,7 +266,10 @@ export const CertificatesSection: React.FC<CertificatesSectionProps> = ({
                 <img
                   src={activeCert.fileUrl}
                   alt={activeCert.name}
-                  className="max-h-[75vh] w-auto rounded-lg object-contain"
+                  width={1120}
+                  height={792}
+                  decoding="async"
+                  className="max-h-[75dvh] max-w-full w-auto rounded-lg object-contain"
                 />
               )}
             </div>
