@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import { CalendarCheck, Eye, MessageCircle } from 'lucide-react';
 import { DEFAULT_ACADEMY_COURSES } from './data/academyCoursesData';
 import {
@@ -11,6 +11,7 @@ import {
   STUDIO_INFO,
   VERIFIED_SERVICES,
   VERIFIED_TRANSFORMATIONS,
+  resolveBundledStudioAssetUrl,
 } from './data/originalStudioData';
 import {
   AdminRole,
@@ -34,7 +35,6 @@ import {
   StudioTeamCMS,
   SupabaseGalleryMediaRecord,
 } from './types/studio';
-import { AdminDashboard } from './components/AdminDashboard';
 import { Footer } from './components/Footer';
 import { Navbar } from './components/Navbar';
 import {
@@ -52,8 +52,18 @@ import {
   TransformationsPage,
 } from './components/PageViews';
 import { SilkCurtainLoader } from './components/SilkCurtainLoader';
-import { StudioChatbot } from './components/StudioChatbot';
-import { VerifyCertificateView } from './components/VerifyCertificateView';
+
+const AdminDashboard = lazy(() =>
+  import('./components/AdminDashboard').then((m) => ({ default: m.AdminDashboard }))
+);
+const StudioChatbot = lazy(() =>
+  import('./components/StudioChatbot').then((m) => ({ default: m.StudioChatbot }))
+);
+const VerifyCertificateView = lazy(() =>
+  import('./components/VerifyCertificateView').then((m) => ({
+    default: m.VerifyCertificateView,
+  }))
+);
 
 const VALID_ROUTES: PageRoute[] = [
   '/',
@@ -228,10 +238,22 @@ export default function App() {
       const res = await fetchPublicCms(wantDraft, adminToken || undefined);
       if (res.cms && res.cms.content) {
         const base = buildFallbackCms();
+        const incomingContent = { ...base.content, ...(res.cms.content || {}) };
+        const incomingTeam: StudioTeamCMS = res.cms.team || base.team || DEFAULT_STUDIO_TEAM;
         setCms({
           ...base,
           ...res.cms,
-          content: { ...base.content, ...(res.cms.content || {}) },
+          content: {
+            ...incomingContent,
+            heroImage: resolveBundledStudioAssetUrl(
+              incomingContent.heroImage,
+              ORIGINAL_BRAND_ASSETS.heroBridal
+            ),
+            aboutImage: resolveBundledStudioAssetUrl(
+              incomingContent.aboutImage,
+              ORIGINAL_BRAND_ASSETS.artistWithBride
+            ),
+          },
           appearance: { ...base.appearance, ...(res.cms.appearance || {}), defaultTheme: 'dark' },
           maps: { ...base.maps, ...(res.cms.maps || {}) },
           reviews: { ...base.reviews, ...(res.cms.reviews || {}) },
@@ -242,16 +264,49 @@ export default function App() {
               : base.galleryCategories,
           gallery:
             Array.isArray(res.cms.gallery) && res.cms.gallery.length > 0
-              ? res.cms.gallery
+              ? res.cms.gallery.map((g) => ({
+                  ...g,
+                  src: resolveBundledStudioAssetUrl(g.src, g.src),
+                }))
               : base.gallery,
           services:
             Array.isArray(res.cms.services) && res.cms.services.length > 0
-              ? res.cms.services
+              ? res.cms.services.map((s) => ({
+                  ...s,
+                  image: resolveBundledStudioAssetUrl(s.image, s.image),
+                }))
               : base.services,
           transformations:
             Array.isArray(res.cms.transformations) && res.cms.transformations.length > 0
-              ? res.cms.transformations
+              ? res.cms.transformations.map((t, idx) => {
+                  const fallbackPair = base.transformations[idx];
+                  return {
+                    ...t,
+                    beforeSrc: resolveBundledStudioAssetUrl(
+                      t.beforeSrc,
+                      fallbackPair?.beforeSrc || t.beforeSrc
+                    ),
+                    afterSrc: resolveBundledStudioAssetUrl(
+                      t.afterSrc,
+                      fallbackPair?.afterSrc || t.afterSrc
+                    ),
+                  };
+                })
               : base.transformations,
+          team: {
+            ...incomingTeam,
+            owner: {
+              ...incomingTeam.owner,
+              photoUrl: resolveBundledStudioAssetUrl(
+                incomingTeam.owner?.photoUrl,
+                DEFAULT_STUDIO_TEAM.owner.photoUrl
+              ),
+            },
+            members: (incomingTeam.members || []).map((m) => ({
+              ...m,
+              photoUrl: resolveBundledStudioAssetUrl(m.photoUrl, ''),
+            })),
+          },
         });
       }
     } catch {
@@ -292,11 +347,26 @@ export default function App() {
 
   // Merge Supabase gallery_media items ahead of CMS gallery items without duplicating driveFileId
   const mergedCms = useMemo<StudioCMSData>(() => {
-    const resolvedTeam = teamOverride || cms.team || DEFAULT_STUDIO_TEAM;
+    const rawTeam = teamOverride || cms.team || DEFAULT_STUDIO_TEAM;
+    const resolvedTeam: StudioTeamCMS = {
+      ...rawTeam,
+      owner: {
+        ...rawTeam.owner,
+        photoUrl: resolveBundledStudioAssetUrl(
+          rawTeam.owner?.photoUrl,
+          DEFAULT_STUDIO_TEAM.owner.photoUrl
+        ),
+      },
+      members: (rawTeam.members || []).map((m) => ({
+        ...m,
+        photoUrl: resolveBundledStudioAssetUrl(m.photoUrl, ''),
+      })),
+    };
     const cleanedCmsGallery: OriginalGalleryItem[] = cms.gallery.map((g) => {
       const cleanTitle = getDisplayGalleryTitle(g.title);
       return {
         ...g,
+        src: resolveBundledStudioAssetUrl(g.src, g.src),
         title: cleanTitle,
         caption: getDisplayGalleryCaption(g.caption),
         alt: getDisplayGalleryTitle(g.alt) || cleanTitle || g.category || 'Studio Look',
@@ -319,7 +389,7 @@ export default function App() {
         const cleanTitle = getDisplayGalleryTitle(m.title);
         return {
           id: `sb-${m.id}`,
-          src: m.preview_url,
+          src: resolveBundledStudioAssetUrl(m.preview_url, m.preview_url),
           title: cleanTitle,
           caption: '',
           category: m.category || 'Bridal Makeup',
@@ -366,7 +436,7 @@ export default function App() {
   const isPortalPage = currentRoute === '/admin';
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#0A0A0A] text-[#FAF7F2]">
+    <div className="min-h-screen w-full overflow-x-hidden flex flex-col bg-[#0A0A0A] text-[#FAF7F2]">
       <SilkCurtainLoader />
 
       {previewDraft && adminToken && currentRoute !== '/admin' && (
@@ -436,50 +506,66 @@ export default function App() {
           />
         )}
         {currentRoute === '/verify' && (
-          <VerifyCertificateView
-            initialCertNo={verifyCertNo}
-            onNavigate={navigate}
-            onSelectCertNo={(certNo) => openVerifyCertificate(certNo)}
-          />
+          <Suspense
+            fallback={
+              <div className="mx-auto max-w-4xl px-4 py-20 text-center text-sm text-[#E6C86E]">
+                Loading Certificate Verification...
+              </div>
+            }
+          >
+            <VerifyCertificateView
+              initialCertNo={verifyCertNo}
+              onNavigate={navigate}
+              onSelectCertNo={(certNo) => openVerifyCertificate(certNo)}
+            />
+          </Suspense>
         )}
         {currentRoute === '/admin' && (
-          <AdminDashboard
-            token={adminToken}
-            role={adminRole}
-            previewDraft={previewDraft}
-            initialTab={adminInitialTab}
-            fallbackCms={mergedCms}
-            academyCourses={academyCourses}
-            onAcademyCoursesUpdated={(courses) => setAcademyCourses(courses)}
-            onTeamUpdated={(nextTeam) => setTeamOverride(nextTeam)}
-            onOpenVerify={(certNo) => openVerifyCertificate(certNo)}
-            onSupabaseMediaChanged={refreshSupabaseData}
-            onAuthenticated={(tok, r) => {
-              const normalizedToken =
-                tok === 'CLOUD_STATIC_GDRIVE' ? 'CLOUD_STATIC_GDRIVE' : 'CLOUD_STATIC_PIN';
-              setAdminToken(normalizedToken);
-              setAdminRole(r);
-              writePersistentAdminSession({
-                token: normalizedToken,
-                role: 'Owner',
-                unlockedAt: new Date().toISOString(),
-              });
-            }}
-            onLogout={() => {
-              clearPersistentAdminSession();
-              signOutGoogleDrive();
-              setAdminToken(null);
-              setAdminRole(null);
-              setPreviewDraft(false);
-            }}
-            onTogglePreviewDraft={() => setPreviewDraft((prev) => !prev)}
-            onLiveCmsPublished={() => {
-              setPreviewDraft(false);
-              refreshCms();
-              refreshSupabaseData();
-            }}
-            onNavigate={(route) => navigate(route)}
-          />
+          <Suspense
+            fallback={
+              <div className="mx-auto max-w-4xl px-4 py-20 text-center text-sm text-[#E6C86E]">
+                Loading Studio Admin Portal...
+              </div>
+            }
+          >
+            <AdminDashboard
+              token={adminToken}
+              role={adminRole}
+              previewDraft={previewDraft}
+              initialTab={adminInitialTab}
+              fallbackCms={mergedCms}
+              academyCourses={academyCourses}
+              onAcademyCoursesUpdated={(courses) => setAcademyCourses(courses)}
+              onTeamUpdated={(nextTeam) => setTeamOverride(nextTeam)}
+              onOpenVerify={(certNo) => openVerifyCertificate(certNo)}
+              onSupabaseMediaChanged={refreshSupabaseData}
+              onAuthenticated={(tok, r) => {
+                const normalizedToken =
+                  tok === 'CLOUD_STATIC_GDRIVE' ? 'CLOUD_STATIC_GDRIVE' : 'CLOUD_STATIC_PIN';
+                setAdminToken(normalizedToken);
+                setAdminRole(r);
+                writePersistentAdminSession({
+                  token: normalizedToken,
+                  role: 'Owner',
+                  unlockedAt: new Date().toISOString(),
+                });
+              }}
+              onLogout={() => {
+                clearPersistentAdminSession();
+                signOutGoogleDrive();
+                setAdminToken(null);
+                setAdminRole(null);
+                setPreviewDraft(false);
+              }}
+              onTogglePreviewDraft={() => setPreviewDraft((prev) => !prev)}
+              onLiveCmsPublished={() => {
+                setPreviewDraft(false);
+                refreshCms();
+                refreshSupabaseData();
+              }}
+              onNavigate={(route) => navigate(route)}
+            />
+          </Suspense>
         )}
       </main>
 
@@ -496,13 +582,15 @@ export default function App() {
       {/* Public Floating Right-Side AI Chatbot + Mobile Action Bar */}
       {!isPortalPage && (
         <>
-          <StudioChatbot
-            chatbot={mergedCms.chatbot}
-            content={mergedCms.content}
-            services={mergedCms.services}
-            maps={mergedCms.maps}
-            reviews={mergedCms.reviews}
-          />
+          <Suspense fallback={null}>
+            <StudioChatbot
+              chatbot={mergedCms.chatbot}
+              content={mergedCms.content}
+              services={mergedCms.services}
+              maps={mergedCms.maps}
+              reviews={mergedCms.reviews}
+            />
+          </Suspense>
 
           <div className="sm:hidden fixed inset-x-0 bottom-0 z-40 flex items-center gap-2 border-t border-[#D4AF37]/25 bg-[#141210]/95 px-3 py-2 backdrop-blur-md">
             <a
