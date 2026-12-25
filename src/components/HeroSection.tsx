@@ -2,6 +2,7 @@ import React from 'react';
 import { ArrowRight, CalendarCheck, Images, Sparkles } from 'lucide-react';
 import { motion } from 'motion/react';
 import { ORIGINAL_BRAND_ASSETS } from '../data/originalStudioData';
+import { handleStudioImageError, resolveStudioImageUrl } from '../lib/assetUrl';
 import { PageRoute, WebsiteContentCMS } from '../types/studio';
 
 interface HeroSectionProps {
@@ -15,7 +16,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ content, onNavigate })
       {/* Original / CMS-configured Hero Portrait Backdrop */}
       <div className="relative min-h-[580px] lg:min-h-[660px] flex items-center">
         <img
-          src={content.heroImage || ORIGINAL_BRAND_ASSETS.heroBridal}
+          src={resolveStudioImageUrl(content.heroImage, ORIGINAL_BRAND_ASSETS.heroBridal)}
           alt="Bridal makeup artistry at Deepika Sharma Makeup Studio & Academy, Barabanki"
           width={1536}
           height={1024}
@@ -23,6 +24,9 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ content, onNavigate })
           fetchPriority="high"
           decoding="sync"
           referrerPolicy="no-referrer"
+          onError={(e) =>
+            handleStudioImageError(e, content.heroImage, ORIGINAL_BRAND_ASSETS.heroBridal)
+          }
           className="absolute inset-0 h-full w-full object-cover object-[78%_20%] sm:object-[72%_18%] opacity-90"
         />
 
