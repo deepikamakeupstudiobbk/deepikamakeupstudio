@@ -75,6 +75,10 @@ export const OurTeamSection: React.FC<OurTeamSectionProps> = ({ team }) => {
                 <img
                   src={owner.photoUrl}
                   alt={`${owner.name} — ${owner.designation}`}
+                  width={350}
+                  height={450}
+                  loading="lazy"
+                  decoding="async"
                   referrerPolicy="no-referrer"
                   className="h-full w-full rounded-lg object-cover object-top"
                 />
@@ -135,6 +139,10 @@ export const OurTeamSection: React.FC<OurTeamSectionProps> = ({ team }) => {
                     <img
                       src={member.photoUrl}
                       alt={`${member.name} — ${member.designation}`}
+                      width={210}
+                      height={270}
+                      loading="lazy"
+                      decoding="async"
                       referrerPolicy="no-referrer"
                       className="h-full w-full rounded-lg object-cover object-top"
                     />
