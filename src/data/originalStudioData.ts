@@ -1,52 +1,52 @@
-import home01Logo from '../assets/original/home_01_786b18a243d5.jpg';
-import home02Hero from '../assets/original/home_02_736da775d977.png';
-import home03BrushNecklace from '../assets/original/home_03_8fab4fd02efc.jpg';
-import home04Highlighter from '../assets/original/home_04_f42b2d3665bc.jpg';
-import home05PinkBrushes from '../assets/original/home_05_1242b76cef14.jpg';
-import home06Cosmetics from '../assets/original/home_06_ca6583ea157b.jpg';
-import home07Satin from '../assets/original/home_07_f802ac1c95b8.jpg';
+import home01Logo from '../assets/original/home_01_786b18a243d5.webp';
+import home02Hero from '../assets/original/home_02_736da775d977.webp';
+import home03BrushNecklace from '../assets/original/home_03_8fab4fd02efc.webp';
+import home04Highlighter from '../assets/original/home_04_f42b2d3665bc.webp';
+import home05PinkBrushes from '../assets/original/home_05_1242b76cef14.webp';
+import home06Cosmetics from '../assets/original/home_06_ca6583ea157b.webp';
+import home07Satin from '../assets/original/home_07_f802ac1c95b8.webp';
 
-import services02Hero from '../assets/original/services_02_627800193f7f.png';
-import services03PinkFlatlay from '../assets/original/services_03_3928d51ab681.jpg';
+import services02Hero from '../assets/original/services_02_627800193f7f.webp';
+import services03PinkFlatlay from '../assets/original/services_03_3928d51ab681.webp';
 
-import gallery02Polaroids from '../assets/original/gallery_02_6299fb58701d.png';
-import gallery03BeforeRed from '../assets/original/gallery_03_4fff86ee8df0.jpg';
-import gallery04AfterRedFull from '../assets/original/gallery_04_b98095cddb8d.jpg';
-import gallery05RedSeated from '../assets/original/gallery_05_fe90817a70cc.jpg';
-import gallery06DeepikaArtist from '../assets/original/gallery_06_0a31c30b188f.jpg';
-import gallery07RedSide from '../assets/original/gallery_07_648b5408c089.jpg';
-import gallery08RedBraid from '../assets/original/gallery_08_50dd8b65ccd4.jpg';
-import gallery09RedStudio from '../assets/original/gallery_09_57a5ba0bd4ac.jpg';
+import gallery02Polaroids from '../assets/original/gallery_02_6299fb58701d.webp';
+import gallery03BeforeRed from '../assets/original/gallery_03_4fff86ee8df0.webp';
+import gallery04AfterRedFull from '../assets/original/gallery_04_b98095cddb8d.webp';
+import gallery05RedSeated from '../assets/original/gallery_05_fe90817a70cc.webp';
+import gallery06DeepikaArtist from '../assets/original/gallery_06_0a31c30b188f.webp';
+import gallery07RedSide from '../assets/original/gallery_07_648b5408c089.webp';
+import gallery08RedBraid from '../assets/original/gallery_08_50dd8b65ccd4.webp';
+import gallery09RedStudio from '../assets/original/gallery_09_57a5ba0bd4ac.webp';
 
-import gallery10BlueSaree1 from '../assets/original/gallery_10_1e8d17948cf1.jpg';
-import gallery11BlueSaree2 from '../assets/original/gallery_11_980f9513cd77.jpg';
-import gallery12BlueSaree3 from '../assets/original/gallery_12_ee243fb36b29.jpg';
-import gallery13BlueSaree4 from '../assets/original/gallery_13_523a288f9f11.jpg';
+import gallery10BlueSaree1 from '../assets/original/gallery_10_1e8d17948cf1.webp';
+import gallery11BlueSaree2 from '../assets/original/gallery_11_980f9513cd77.webp';
+import gallery12BlueSaree3 from '../assets/original/gallery_12_ee243fb36b29.webp';
+import gallery13BlueSaree4 from '../assets/original/gallery_13_523a288f9f11.webp';
 
-import gallery14BeforeMagenta from '../assets/original/gallery_14_8d87cb7b989c.jpg';
-import gallery15AfterMagenta from '../assets/original/gallery_15_5f59fcf806b4.jpg';
-import gallery16BeforeLilac from '../assets/original/gallery_16_4a462f9457e4.jpg';
-import gallery17AfterLilac from '../assets/original/gallery_17_3d13d84dce35.jpg';
-import gallery18BeforeBronze from '../assets/original/gallery_18_7e196c445e6d.jpg';
-import gallery19AfterBronze from '../assets/original/gallery_19_1d0888b280bb.jpg';
-import gallery20BeforePinkSaree from '../assets/original/gallery_20_c7ad6c11fb81.jpg';
-import gallery21AfterPinkSaree from '../assets/original/gallery_21_f05eddd0ab21.jpg';
-import gallery22BeforeEmerald from '../assets/original/gallery_22_eb094a62c2e8.jpg';
-import gallery23AfterEmerald from '../assets/original/gallery_23_addb5871118b.jpg';
-import gallery24BeforeTeal from '../assets/original/gallery_24_3377ffb48040.jpg';
-import gallery25AfterTeal from '../assets/original/gallery_25_bb7bbf95f205.jpg';
-import gallery26BeforeRoseParty from '../assets/original/gallery_26_f22e90c70c63.jpg';
-import gallery27AfterRoseParty from '../assets/original/gallery_27_20269e4a525e.jpg';
+import gallery14BeforeMagenta from '../assets/original/gallery_14_8d87cb7b989c.webp';
+import gallery15AfterMagenta from '../assets/original/gallery_15_5f59fcf806b4.webp';
+import gallery16BeforeLilac from '../assets/original/gallery_16_4a462f9457e4.webp';
+import gallery17AfterLilac from '../assets/original/gallery_17_3d13d84dce35.webp';
+import gallery18BeforeBronze from '../assets/original/gallery_18_7e196c445e6d.webp';
+import gallery19AfterBronze from '../assets/original/gallery_19_1d0888b280bb.webp';
+import gallery20BeforePinkSaree from '../assets/original/gallery_20_c7ad6c11fb81.webp';
+import gallery21AfterPinkSaree from '../assets/original/gallery_21_f05eddd0ab21.webp';
+import gallery22BeforeEmerald from '../assets/original/gallery_22_eb094a62c2e8.webp';
+import gallery23AfterEmerald from '../assets/original/gallery_23_addb5871118b.webp';
+import gallery24BeforeTeal from '../assets/original/gallery_24_3377ffb48040.webp';
+import gallery25AfterTeal from '../assets/original/gallery_25_bb7bbf95f205.webp';
+import gallery26BeforeRoseParty from '../assets/original/gallery_26_f22e90c70c63.webp';
+import gallery27AfterRoseParty from '../assets/original/gallery_27_20269e4a525e.webp';
 
-import gallery28BlackMirrorSuit from '../assets/original/gallery_28_0b438c458083.jpg';
-import gallery29MustardLehenga from '../assets/original/gallery_29_e8b62fbe9352.jpg';
-import gallery30EyeProgress from '../assets/original/gallery_30_c043edbce6fc.jpg';
-import gallery31ChampagneBride from '../assets/original/gallery_31_03580cf307fb.jpg';
-import gallery32BeforeCrimson from '../assets/original/gallery_32_54543bdbcf3a.jpg';
-import gallery33AfterCrimson from '../assets/original/gallery_33_8ad5701d606d.jpg';
+import gallery28BlackMirrorSuit from '../assets/original/gallery_28_0b438c458083.webp';
+import gallery29MustardLehenga from '../assets/original/gallery_29_e8b62fbe9352.webp';
+import gallery30EyeProgress from '../assets/original/gallery_30_c043edbce6fc.webp';
+import gallery31ChampagneBride from '../assets/original/gallery_31_03580cf307fb.webp';
+import gallery32BeforeCrimson from '../assets/original/gallery_32_54543bdbcf3a.webp';
+import gallery33AfterCrimson from '../assets/original/gallery_33_8ad5701d606d.webp';
 
-import courses02AcademyHero from '../assets/original/courses_02_6a265cc3b39c.png';
-import contact02ContactHero from '../assets/original/contact_02_99eb01a65bcd.png';
+import courses02AcademyHero from '../assets/original/courses_02_6a265cc3b39c.webp';
+import contact02ContactHero from '../assets/original/contact_02_99eb01a65bcd.webp';
 
 import {
   AcademyModule,
@@ -96,6 +96,98 @@ export const ORIGINAL_BRAND_ASSETS = {
   contactHero: contact02ContactHero,
   artistWithBride: gallery06DeepikaArtist,
 };
+
+// Maps every local src/assets/original basename (extension-agnostic) to its Vite-bundled import.
+// Ensures legacy CMS snapshots saved in Supabase/localStorage with .jpg/.png/.webp paths never 404.
+const BUNDLED_ORIGINAL_ASSETS: Record<string, string> = {
+  home_01_786b18a243d5: home01Logo,
+  home_02_736da775d977: home02Hero,
+  home_03_8fab4fd02efc: home03BrushNecklace,
+  home_04_f42b2d3665bc: home04Highlighter,
+  home_05_1242b76cef14: home05PinkBrushes,
+  home_06_ca6583ea157b: home06Cosmetics,
+  home_07_f802ac1c95b8: home07Satin,
+  services_02_627800193f7f: services02Hero,
+  services_03_3928d51ab681: services03PinkFlatlay,
+  gallery_02_6299fb58701d: gallery02Polaroids,
+  gallery_03_4fff86ee8df0: gallery03BeforeRed,
+  gallery_04_b98095cddb8d: gallery04AfterRedFull,
+  gallery_05_fe90817a70cc: gallery05RedSeated,
+  gallery_06_0a31c30b188f: gallery06DeepikaArtist,
+  gallery_07_648b5408c089: gallery07RedSide,
+  gallery_08_50dd8b65ccd4: gallery08RedBraid,
+  gallery_09_57a5ba0bd4ac: gallery09RedStudio,
+  gallery_10_1e8d17948cf1: gallery10BlueSaree1,
+  gallery_11_980f9513cd77: gallery11BlueSaree2,
+  gallery_12_ee243fb36b29: gallery12BlueSaree3,
+  gallery_13_523a288f9f11: gallery13BlueSaree4,
+  gallery_14_8d87cb7b989c: gallery14BeforeMagenta,
+  gallery_15_5f59fcf806b4: gallery15AfterMagenta,
+  gallery_16_4a462f9457e4: gallery16BeforeLilac,
+  gallery_17_3d13d84dce35: gallery17AfterLilac,
+  gallery_18_7e196c445e6d: gallery18BeforeBronze,
+  gallery_19_1d0888b280bb: gallery19AfterBronze,
+  gallery_20_c7ad6c11fb81: gallery20BeforePinkSaree,
+  gallery_21_f05eddd0ab21: gallery21AfterPinkSaree,
+  gallery_22_eb094a62c2e8: gallery22BeforeEmerald,
+  gallery_23_addb5871118b: gallery23AfterEmerald,
+  gallery_24_3377ffb48040: gallery24BeforeTeal,
+  gallery_25_bb7bbf95f205: gallery25AfterTeal,
+  gallery_26_f22e90c70c63: gallery26BeforeRoseParty,
+  gallery_27_20269e4a525e: gallery27AfterRoseParty,
+  gallery_28_0b438c458083: gallery28BlackMirrorSuit,
+  gallery_29_e8b62fbe9352: gallery29MustardLehenga,
+  gallery_30_c043edbce6fc: gallery30EyeProgress,
+  gallery_31_03580cf307fb: gallery31ChampagneBride,
+  gallery_32_54543bdbcf3a: gallery32BeforeCrimson,
+  gallery_33_8ad5701d606d: gallery33AfterCrimson,
+  courses_02_6a265cc3b39c: courses02AcademyHero,
+  contact_02_99eb01a65bcd: contact02ContactHero,
+};
+
+const AISTUDIO_WEBP_BASENAMES = new Set<string>([
+  'IMG_20260603_111953_510_e6375be0',
+  'IMG_20260603_112018_148_179e323d',
+  'IMG-20260718-WA0004_a3226b19',
+  'IMG_20260814_233049_065_e6375be0',
+  'IMG_20260814_233104_702_b14f5e84',
+  'IMG_20260814_233118_270_287c9197',
+  'IMG_20260814_233147_100_6f910689',
+  'IMG_20260814_233249_061_c0ff8cde',
+  'IMG_20260814_233333_135_6d1771b1',
+  'IMG_20260814_233345_446_c45dc076',
+  'IMG_20260814_233418_360_1eb4b8eb',
+  'IMG_20260814_233428_655_f2d68beb',
+  'IMG_20260814_233440_568_0e240ce4',
+  'IMG_20260814_235759_879_4ddecfda',
+  'IMG_20261214_103453_482555a7',
+  'IMG-20261216-WA0006_0770924d',
+  'IMG-20261218-WA0000_001f6d2a',
+]);
+
+export function resolveBundledStudioAssetUrl(rawUrl?: string, fallback = ''): string {
+  const url = String(rawUrl || '').trim();
+  if (!url) return fallback;
+
+  // Match /src/assets/original/<basename>.<ext> (or relative)
+  const origMatch = url.match(/assets\/original\/([^/?#]+?)\.(?:png|jpe?g|webp)(?:[?#].*)?$/i);
+  if (origMatch && BUNDLED_ORIGINAL_ASSETS[origMatch[1]]) {
+    return BUNDLED_ORIGINAL_ASSETS[origMatch[1]];
+  }
+
+  // Match /assets/aistudio/<basename>.<ext> for converted studio photos
+  const aiMatch = url.match(/\/assets\/aistudio\/([^/?#]+?)\.(?:png|jpe?g|webp)(?:[?#].*)?$/i);
+  if (aiMatch && AISTUDIO_WEBP_BASENAMES.has(aiMatch[1])) {
+    return assetUrl(`/assets/aistudio/${aiMatch[1]}.webp`);
+  }
+
+  // Match certificate base template
+  if (/\/assets\/certificate-template-base\.(?:png|jpe?g|webp)(?:[?#].*)?$/i.test(url)) {
+    return assetUrl('/assets/certificate-template-base.webp');
+  }
+
+  return url;
+}
 
 export const SERVICES_CUSTOMIZATION_NOTE =
   'Note: Packages can be customized according to your skin type and requirements.';
@@ -179,7 +271,7 @@ export const VERIFIED_SERVICES: VerifiedServiceItem[] = [
       'Party hairstyle & outfit pinning',
       'Skin-safe branded products',
     ],
-    image: assetUrl('/assets/aistudio/IMG-20261218-WA0000_001f6d2a.jpg'),
+    image: assetUrl('/assets/aistudio/IMG-20261218-WA0000_001f6d2a.webp'),
     imageAlt: 'Midnight navy sequined evening party makeup look by Deepika Sharma',
     enabled: true,
     sortOrder: 3,
@@ -203,7 +295,7 @@ export const VERIFIED_SERVICES: VerifiedServiceItem[] = [
       'Relaxing Tummy & Back Massage',
       'Hand & Leg Polishing',
     ],
-    image: assetUrl('/assets/aistudio/IMG_20260814_233428_655_f2d68beb.jpg'),
+    image: assetUrl('/assets/aistudio/IMG_20260814_233428_655_f2d68beb.webp'),
     imageAlt: 'Radiant bridal skin glow portrait for Gold Pre-Bridal Package',
     enabled: true,
     sortOrder: 4,
@@ -225,7 +317,7 @@ export const VERIFIED_SERVICES: VerifiedServiceItem[] = [
       'Manicure & Pedicure',
       'Nourishing Hair Spa',
     ],
-    image: assetUrl('/assets/aistudio/IMG_20260814_233440_568_0e240ce4.jpg'),
+    image: assetUrl('/assets/aistudio/IMG_20260814_233440_568_0e240ce4.webp'),
     imageAlt: 'Client inside studio skincare and pre-bridal preparation area for Cashmara Luxury Package',
     enabled: true,
     sortOrder: 5,
@@ -247,7 +339,7 @@ export const VERIFIED_SERVICES: VerifiedServiceItem[] = [
       'Manicure & Pedicure',
       'Nourishing Hair Spa',
     ],
-    image: assetUrl('/assets/aistudio/IMG_20260603_112018_148_179e323d.jpg'),
+    image: assetUrl('/assets/aistudio/IMG_20260603_112018_148_179e323d.webp'),
     imageAlt: 'Glowing crimson velvet bridal look showcasing O3+ Signature Package results',
     enabled: true,
     sortOrder: 6,
@@ -271,7 +363,7 @@ export const VERIFIED_SERVICES: VerifiedServiceItem[] = [
       'Relaxing Tummy & Back Massage',
       'Hand & Leg Polishing',
     ],
-    image: assetUrl('/assets/aistudio/IMG_20260603_111953_510_e6375be0.jpg'),
+    image: assetUrl('/assets/aistudio/IMG_20260603_111953_510_e6375be0.webp'),
     imageAlt: 'Royal crimson velvet bridal makeup look with traditional jewelry and chooda',
     enabled: true,
     sortOrder: 7,
@@ -338,7 +430,7 @@ export const VERIFIED_SERVICES: VerifiedServiceItem[] = [
       'Elegant face contouring',
       'Draping and hairstyle included',
     ],
-    image: assetUrl('/assets/aistudio/IMG_20260814_233345_446_c45dc076.jpg'),
+    image: assetUrl('/assets/aistudio/IMG_20260814_233345_446_c45dc076.webp'),
     imageAlt: 'Reception glam makeup look in deep plum and gold embroidered lehenga',
     enabled: true,
     sortOrder: 10,
@@ -378,7 +470,7 @@ export const VERIFIED_SERVICES: VerifiedServiceItem[] = [
       'Saree and dupatta draping',
       'Flowers and accessories setting',
     ],
-    image: assetUrl('/assets/aistudio/IMG_20260814_233118_270_287c9197.jpg'),
+    image: assetUrl('/assets/aistudio/IMG_20260814_233118_270_287c9197.webp'),
     imageAlt: 'Burnt orange bridal lehenga with long floral braided hairstyle at Deepika Sharma Studio',
     enabled: true,
     sortOrder: 12,
@@ -595,7 +687,7 @@ export const ORIGINAL_GALLERY_ITEMS: OriginalGalleryItem[] = [
   },
   {
     id: 'gal-new-lavender-bride',
-    src: assetUrl('/assets/aistudio/IMG_20260814_233418_360_1eb4b8eb.jpg'),
+    src: assetUrl('/assets/aistudio/IMG_20260814_233418_360_1eb4b8eb.webp'),
     title: 'Lavender & Crimson Bridal — DS Studio',
     caption: 'Lavender bridal lehenga & crimson veil with traditional nath, chooda & HD studio glam.',
     category: 'Bridal Makeup',
@@ -606,7 +698,7 @@ export const ORIGINAL_GALLERY_ITEMS: OriginalGalleryItem[] = [
   },
   {
     id: 'gal-new-crimson-velvet-seated',
-    src: assetUrl('/assets/aistudio/IMG_20260603_111953_510_e6375be0.jpg'),
+    src: assetUrl('/assets/aistudio/IMG_20260603_111953_510_e6375be0.webp'),
     title: 'Royal Crimson Velvet Bridal',
     caption: 'Classic maroon velvet bridal lehenga with luminous HD base, gold jewelry, nath & red chooda.',
     category: 'Bridal Makeup',
@@ -617,7 +709,7 @@ export const ORIGINAL_GALLERY_ITEMS: OriginalGalleryItem[] = [
   },
   {
     id: 'gal-new-orange-braid',
-    src: assetUrl('/assets/aistudio/IMG_20260814_233118_270_287c9197.jpg'),
+    src: assetUrl('/assets/aistudio/IMG_20260814_233118_270_287c9197.webp'),
     title: 'Burnt Orange Bridal Floral Braid — DS Studio',
     caption: 'Intricate long bridal bubble braid adorned with baby’s breath & gold floral pins under the DS logo wall.',
     category: 'Bridal Makeup',
@@ -628,7 +720,7 @@ export const ORIGINAL_GALLERY_ITEMS: OriginalGalleryItem[] = [
   },
   {
     id: 'gal-new-navy-poolside',
-    src: assetUrl('/assets/aistudio/IMG-20261218-WA0000_001f6d2a.jpg'),
+    src: assetUrl('/assets/aistudio/IMG-20261218-WA0000_001f6d2a.webp'),
     title: 'Midnight Navy Evening Party Glam',
     caption: 'Soft berry-pink lip, crisp winged liner & textured wavy ponytail for evening celebrations.',
     category: 'Engagement Makeup',
@@ -639,7 +731,7 @@ export const ORIGINAL_GALLERY_ITEMS: OriginalGalleryItem[] = [
   },
   {
     id: 'gal-new-peach-gold-ds',
-    src: assetUrl('/assets/aistudio/IMG_20260814_233249_061_c0ff8cde.jpg'),
+    src: assetUrl('/assets/aistudio/IMG_20260814_233249_061_c0ff8cde.webp'),
     title: 'Peach & Rose-Gold Bridal — DS Studio',
     caption: 'Soft-focus traditional makeup paired with side-swept curls, kundan jewelry & coral-gold lehenga.',
     category: 'Reception Looks',
@@ -661,7 +753,7 @@ export const ORIGINAL_GALLERY_ITEMS: OriginalGalleryItem[] = [
   },
   {
     id: 'gal-new-plum-ds',
-    src: assetUrl('/assets/aistudio/IMG_20260814_233345_446_c45dc076.jpg'),
+    src: assetUrl('/assets/aistudio/IMG_20260814_233345_446_c45dc076.webp'),
     title: 'Deep Plum & Gold Reception — DS Studio',
     caption: 'Sculpted evening radiance with rose-brown lip & floral peplum lehenga styling.',
     category: 'Reception Looks',
@@ -672,7 +764,7 @@ export const ORIGINAL_GALLERY_ITEMS: OriginalGalleryItem[] = [
   },
   {
     id: 'gal-new-crimson-velvet-veil',
-    src: assetUrl('/assets/aistudio/IMG_20260603_112018_148_179e323d.jpg'),
+    src: assetUrl('/assets/aistudio/IMG_20260603_112018_148_179e323d.webp'),
     title: 'Crimson Velvet Bridal — Veil Pose',
     caption: 'Rich velvet bridal dupatta setting, bold crimson lip, sculpted kohl eyes & mehendi detailing.',
     category: 'HD Bridal Looks',
@@ -683,7 +775,7 @@ export const ORIGINAL_GALLERY_ITEMS: OriginalGalleryItem[] = [
   },
   {
     id: 'gal-new-brown-waves-ds',
-    src: assetUrl('/assets/aistudio/IMG_20260814_233147_100_6f910689.jpg'),
+    src: assetUrl('/assets/aistudio/IMG_20260814_233147_100_6f910689.webp'),
     title: 'Glossy Soft Brown Waves — DS Studio',
     caption: 'Smooth blowout & luminous layered soft curls styled inside the Lakhpedabagh studio.',
     category: 'Party Makeup',
@@ -694,7 +786,7 @@ export const ORIGINAL_GALLERY_ITEMS: OriginalGalleryItem[] = [
   },
   {
     id: 'gal-new-festive-duo',
-    src: assetUrl('/assets/aistudio/IMG-20261216-WA0006_0770924d.jpg'),
+    src: assetUrl('/assets/aistudio/IMG-20261216-WA0006_0770924d.webp'),
     title: 'Pink & Crimson Festive Duo Glam',
     caption: 'Luminous daytime festive finish with floral hairpins & soft rose lips for celebrations.',
     category: 'Party Makeup',
@@ -705,7 +797,7 @@ export const ORIGINAL_GALLERY_ITEMS: OriginalGalleryItem[] = [
   },
   {
     id: 'gal-new-crimson-velvet-full',
-    src: assetUrl('/assets/aistudio/IMG_20260814_233104_702_b14f5e84.jpg'),
+    src: assetUrl('/assets/aistudio/IMG_20260814_233104_702_b14f5e84.webp'),
     title: 'Royal Velvet Bridal Full Portrait — DS Studio',
     caption: 'Complete bridal lehenga draping, traditional gold jewelry & radiant wedding glow under DS lighting.',
     category: 'Bridal Makeup',
@@ -716,7 +808,7 @@ export const ORIGINAL_GALLERY_ITEMS: OriginalGalleryItem[] = [
   },
   {
     id: 'gal-new-lavender-closeup',
-    src: assetUrl('/assets/aistudio/IMG_20260814_233428_655_f2d68beb.jpg'),
+    src: assetUrl('/assets/aistudio/IMG_20260814_233428_655_f2d68beb.webp'),
     title: 'Lavender & Rani Pink Bridal Closeup',
     caption: 'Soft rosy smokey eyes, precision nath & maang tikka setting, and glowing bridal skin finish.',
     category: 'HD Bridal Looks',
@@ -727,7 +819,7 @@ export const ORIGINAL_GALLERY_ITEMS: OriginalGalleryItem[] = [
   },
   {
     id: 'gal-new-royal-saree',
-    src: assetUrl('/assets/aistudio/IMG_20260814_233333_135_6d1771b1.jpg'),
+    src: assetUrl('/assets/aistudio/IMG_20260814_233333_135_6d1771b1.webp'),
     title: 'Royal Blue & Gold Silk Saree Glam',
     caption: 'Bold wine lip, defined kohl eyes, soft curls & gold-bordered saree draping.',
     category: 'Party Makeup',
@@ -738,7 +830,7 @@ export const ORIGINAL_GALLERY_ITEMS: OriginalGalleryItem[] = [
   },
   {
     id: 'gal-new-powder-blue',
-    src: assetUrl('/assets/aistudio/IMG_20260814_233440_568_0e240ce4.jpg'),
+    src: assetUrl('/assets/aistudio/IMG_20260814_233440_568_0e240ce4.webp'),
     title: 'Powder Blue Lehenga & Braided Waves',
     caption: 'Soft-focus dewy skin, matte mauve lips & front braided hairstyle in Barabanki studio.',
     category: 'Party Makeup',
@@ -749,7 +841,7 @@ export const ORIGINAL_GALLERY_ITEMS: OriginalGalleryItem[] = [
   },
   {
     id: 'gal-new-eye-blend',
-    src: assetUrl('/assets/aistudio/IMG_20261214_103453_482555a7.jpg'),
+    src: assetUrl('/assets/aistudio/IMG_20261214_103453_482555a7.webp'),
     title: 'Studio Shimmer Eye & Dewy Base Prep',
     caption: 'Close-up rose-copper shimmer eye blending and waterproof liner precision in studio chair.',
     category: 'Before & After',
@@ -760,7 +852,7 @@ export const ORIGINAL_GALLERY_ITEMS: OriginalGalleryItem[] = [
   },
   {
     id: 'gal-new-brow-prep',
-    src: assetUrl('/assets/aistudio/IMG_20260814_235759_879_4ddecfda.jpg'),
+    src: assetUrl('/assets/aistudio/IMG_20260814_235759_879_4ddecfda.webp'),
     title: 'Precision Brow Sculpt & Smooth Base Prep',
     caption: 'Clean skin balancing, sculpted brows & neutral matte base stage prior to final glam.',
     category: 'Before & After',
