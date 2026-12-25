@@ -93,7 +93,7 @@ export const ServicesSection: React.FC<ServicesSectionProps> = ({
                 role="tab"
                 aria-selected={active}
                 onClick={() => setSelectedCategory(cat)}
-                className={`min-h-[40px] border-b-2 px-1 py-2 text-xs font-semibold uppercase tracking-[0.16em] transition-colors cursor-pointer whitespace-nowrap ${
+                className={`min-h-[40px] max-w-full border-b-2 px-1 py-2 text-center text-xs font-semibold uppercase tracking-[0.12em] sm:tracking-[0.16em] transition-colors cursor-pointer sm:whitespace-nowrap ${
                   active
                     ? 'border-[#D4AF37] text-[#E6C86E]'
                     : 'border-transparent text-[#FAF7F2]/60 hover:text-[#FAF7F2]'
@@ -152,7 +152,10 @@ export const ServicesSection: React.FC<ServicesSectionProps> = ({
                         <img
                           src={service.image}
                           alt={service.imageAlt || service.title}
+                          width={800}
+                          height={600}
                           loading="lazy"
+                          decoding="async"
                           referrerPolicy="no-referrer"
                           className="aspect-[4/3] w-full object-cover object-top"
                         />
