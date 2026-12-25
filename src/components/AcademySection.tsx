@@ -40,6 +40,10 @@ export const AcademySection: React.FC<AcademySectionProps> = ({
           <img
             src={ORIGINAL_BRAND_ASSETS.academyHero}
             alt="Makeup training session at Deepika Sharma Makeup Studio & Academy"
+            width={1536}
+            height={1024}
+            loading="lazy"
+            decoding="async"
             className="h-full min-h-[300px] w-full object-cover"
           />
         </div>
@@ -245,8 +249,12 @@ export const AcademySection: React.FC<AcademySectionProps> = ({
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-center">
           <div className="lg:col-span-5">
             <img
-              src={assetUrl('/assets/aistudio/IMG-20260718-WA0004_a3226b19.jpg')}
+              src={assetUrl('/assets/aistudio/IMG-20260718-WA0004_a3226b19.webp')}
               alt="Official Sample Certificate Format issued by Deepika Sharma Makeup Studio & Academy"
+              width={1400}
+              height={989}
+              loading="lazy"
+              decoding="async"
               className="aspect-[1120/792] w-full rounded-2xl object-cover border border-[#D4AF37]/40"
             />
           </div>
