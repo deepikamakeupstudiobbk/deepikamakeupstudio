@@ -361,8 +361,12 @@ export const CertificateGeneratorTab: React.FC<CertificateGeneratorTabProps> = (
       <div className="rounded-2xl border border-[#D4AF37]/25 bg-[#141210] p-4 sm:p-5 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between print:hidden">
         <div className="flex items-center gap-4">
           <img
-            src={assetUrl('/assets/aistudio/IMG-20260718-WA0004_a3226b19.jpg')}
+            src={assetUrl('/assets/aistudio/IMG-20260718-WA0004_a3226b19.webp')}
             alt="Official Sample Certificate Format"
+            width={96}
+            height={64}
+            loading="lazy"
+            decoding="async"
             className="h-16 w-24 shrink-0 rounded-lg object-cover border border-[#D4AF37]/40"
           />
           <div>
@@ -707,8 +711,12 @@ export const CertificateGeneratorTab: React.FC<CertificateGeneratorTabProps> = (
               </button>
             </div>
             <img
-              src={assetUrl('/assets/aistudio/IMG-20260718-WA0004_a3226b19.jpg')}
+              src={assetUrl('/assets/aistudio/IMG-20260718-WA0004_a3226b19.webp')}
               alt="Official Sample Certificate Format"
+              width={1400}
+              height={989}
+              loading="lazy"
+              decoding="async"
               className="w-full rounded-xl border border-[#D4AF37]/30"
             />
           </div>
