@@ -52,6 +52,10 @@ export const Footer: React.FC<FooterProps> = ({ cms, onNavigate }) => {
                 <img
                   src={ORIGINAL_BRAND_ASSETS.logo}
                   alt={content.businessName}
+                  width={48}
+                  height={48}
+                  loading="lazy"
+                  decoding="async"
                   className="h-full w-full object-contain"
                 />
               </div>
