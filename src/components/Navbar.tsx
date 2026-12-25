@@ -93,20 +93,24 @@ export const Navbar: React.FC<NavbarProps> = ({
         <button
           type="button"
           onClick={() => handleLink('/')}
-          className="flex items-center gap-3 text-left shrink-0 cursor-pointer group"
+          className="flex items-center gap-2.5 sm:gap-3 text-left min-w-0 shrink cursor-pointer group"
         >
           <div className="h-11 w-11 rounded-full overflow-hidden border border-[#D4AF37]/60 bg-[#141210] shrink-0">
             <img
               src={ORIGINAL_BRAND_ASSETS.logo}
               alt={businessName}
+              width={44}
+              height={44}
+              loading="eager"
+              decoding="async"
               className="h-full w-full object-contain"
             />
           </div>
-          <div className="leading-tight">
-            <span className="block font-display text-lg sm:text-xl font-semibold tracking-wide text-[#FAF7F2] whitespace-nowrap">
+          <div className="leading-tight min-w-0">
+            <span className="block font-display text-lg sm:text-xl font-semibold tracking-wide text-[#FAF7F2] truncate">
               Deepika Sharma
             </span>
-            <span className="block text-[10px] uppercase tracking-[0.22em] text-[#D4AF37] whitespace-nowrap">
+            <span className="block text-[9px] sm:text-[10px] uppercase tracking-[0.14em] sm:tracking-[0.22em] text-[#D4AF37] truncate">
               Makeup Studio &amp; Academy
             </span>
           </div>
@@ -261,7 +265,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
       {/* Mobile Navigation Drawer covering all routes + Admin Login */}
       {mobileOpen && (
-        <div className="lg:hidden border-t border-[#D4AF37]/20 bg-[#0A0A0A] px-4 py-4">
+        <div className="lg:hidden max-h-[calc(100dvh-72px)] overflow-y-auto border-t border-[#D4AF37]/20 bg-[#0A0A0A] px-4 py-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
             {ALL_MOBILE_LINKS.map((item) => (
               <button
