@@ -17,6 +17,11 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ content, onNavigate })
         <img
           src={content.heroImage || ORIGINAL_BRAND_ASSETS.heroBridal}
           alt="Bridal makeup artistry at Deepika Sharma Makeup Studio & Academy, Barabanki"
+          width={1536}
+          height={1024}
+          loading="eager"
+          fetchPriority="high"
+          decoding="sync"
           referrerPolicy="no-referrer"
           className="absolute inset-0 h-full w-full object-cover object-[78%_20%] sm:object-[72%_18%] opacity-90"
         />
@@ -47,11 +52,11 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ content, onNavigate })
           />
         </div>
 
-        <div className="relative z-10 mx-auto w-full max-w-7xl px-4 py-16 sm:px-6 sm:py-20 lg:px-8 lg:py-24">
+        <div className="relative z-10 mx-auto w-full max-w-7xl px-4 py-14 sm:px-6 sm:py-20 lg:px-8 lg:py-24">
           <motion.div
-            initial={{ opacity: 0, y: 18 }}
+            initial={{ opacity: 1, y: 0 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
+            transition={{ duration: 0.25 }}
             className="max-w-2xl"
           >
             <p className="inline-flex items-center gap-2 text-xs uppercase tracking-[0.24em] text-[#E6C86E] font-medium mb-4">
