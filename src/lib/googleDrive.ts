@@ -1,4 +1,5 @@
 import { STUDIO_CONFIG } from '../config';
+import { extractGoogleDriveFileId } from './assetUrl';
 
 export interface DriveFolderItem {
   id: string;
@@ -386,7 +387,26 @@ export async function listDriveMediaFiles(folderId: string | 'ALL'): Promise<Dri
 
 export async function ensureDriveFilePublicRead(fileId: string): Promise<void> {
   const token = restoreTokenFromSession();
-  if (!token) return;
+  if (!token || !fileId) return;
+
+  // Prefer Drive API v3 permissions.create via gapi client when loaded
+  const w = window as unknown as GoogleWindow;
+  if (w.gapi?.client?.drive?.permissions?.create) {
+    try {
+      w.gapi.client.setToken({ access_token: token });
+      await w.gapi.client.drive.permissions.create({
+        fileId,
+        resource: {
+          role: 'reader',
+          type: 'anyone',
+        },
+      });
+      return;
+    } catch {
+      // Fall through to REST fetch fallback below
+    }
+  }
+
   try {
     await fetch(
       `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}/permissions`,
@@ -482,15 +502,7 @@ export async function deleteDriveFile(fileId: string): Promise<void> {
 }
 
 export function extractDriveFileId(rawInput: string): string | null {
-  const raw = rawInput.trim();
-  if (!raw) return null;
-  const match =
-    raw.match(/\/file\/d\/([a-zA-Z0-9_-]+)/) ||
-    raw.match(/\/d\/([a-zA-Z0-9_-]+)/) ||
-    raw.match(/[?&]id=([a-zA-Z0-9_-]+)/) ||
-    raw.match(/lh3\.googleusercontent\.com\/d\/([a-zA-Z0-9_-]+)/) ||
-    (/^[a-zA-Z0-9_-]{15,}$/.test(raw) ? [raw, raw] : null);
-  return match && match[1] ? match[1] : null;
+  return extractGoogleDriveFileId(rawInput);
 }
 
 export function buildDrivePreviewUrl(
@@ -500,17 +512,20 @@ export function buildDrivePreviewUrl(
   if (mediaType === 'video') {
     return `https://drive.google.com/file/d/${fileId}/preview`;
   }
-  return `https://drive.google.com/uc?export=view&id=${fileId}`;
+  return `https://drive.google.com/thumbnail?id=${fileId}&sz=w1600`;
 }
 
 export function getDriveImageFallbackUrl(src: string, driveFileId?: string): string | null {
-  const extracted = driveFileId || extractDriveFileId(src);
+  const extracted = driveFileId || extractGoogleDriveFileId(src);
   if (!extracted) return null;
-  if (src.includes('drive.google.com/uc?')) {
-    return `https://lh3.googleusercontent.com/d/${extracted}`;
+  if (src.includes('drive.google.com/thumbnail')) {
+    return `https://lh3.googleusercontent.com/d/${extracted}=w1200`;
   }
   if (src.includes('lh3.googleusercontent.com')) {
+    return `https://drive.google.com/uc?export=view&id=${extracted}`;
+  }
+  if (src.includes('drive.google.com/uc?')) {
     return `https://drive.google.com/thumbnail?id=${extracted}&sz=w1600`;
   }
-  return null;
+  return `https://drive.google.com/thumbnail?id=${extracted}&sz=w1600`;
 }
