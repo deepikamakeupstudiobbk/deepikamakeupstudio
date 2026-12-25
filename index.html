@@ -65,10 +65,26 @@
     <!-- Luxury Editorial Typography: Cormorant Garamond + Great Vibes + Plus Jakarta Sans -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="preconnect" href="https://lh3.googleusercontent.com" crossorigin />
+    <link rel="dns-prefetch" href="https://lh3.googleusercontent.com" />
+    <link rel="dns-prefetch" href="https://generativelanguage.googleapis.com" />
+    <link
+      rel="preload"
+      as="style"
+      href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,600&family=Great+Vibes&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+    />
     <link
       href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,600&family=Great+Vibes&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
       rel="stylesheet"
+      media="print"
+      onload="this.media='all'"
     />
+    <noscript>
+      <link
+        href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,600&family=Great+Vibes&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+        rel="stylesheet"
+      />
+    </noscript>
 
     <!-- LocalBusiness (BeautySalon & EducationalOrganization) JSON-LD Schema -->
     <script type="application/ld+json">
@@ -240,7 +256,6 @@
   </head>
   <body class="bg-[#0A0A0A] text-[#FAF7F2] antialiased selection:bg-[#D4AF37]/30 selection:text-[#F4E3B2]">
     <div id="root"></div>
-    <script type="module" src="./src/main.tsx"></script>
-
+    <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
