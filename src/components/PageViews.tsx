@@ -20,7 +20,7 @@ import {
   STUDIO_AMBIENCE_GALLERY,
   WHY_CHOOSE_US,
 } from '../data/originalStudioData';
-import { assetUrl } from '../lib/assetUrl';
+import { assetUrl, handleStudioImageError, resolveStudioImageUrl } from '../lib/assetUrl';
 import { getDisplayGalleryCaption, getDisplayGalleryTitle } from '../lib/studioApi';
 import { AcademyCourseRecord, PageRoute, StudioCMSData } from '../types/studio';
 import { AcademySection } from './AcademySection';
@@ -101,13 +101,23 @@ export const HomePage: React.FC<PageProps> = ({ cms, onNavigate, onVerifyCertifi
             <div className="lg:col-span-6">
               <div className="overflow-hidden rounded-3xl border border-[#D4AF37]/30 shadow-xl">
                 <img
-                  src={content.aboutImage || ORIGINAL_BRAND_ASSETS.artistWithBride}
+                  src={resolveStudioImageUrl(
+                    content.aboutImage,
+                    ORIGINAL_BRAND_ASSETS.artistWithBride
+                  )}
                   alt="Deepika Sharma giving bridal finishing touches in her Barabanki studio"
                   width={800}
                   height={1000}
                   loading="lazy"
                   decoding="async"
                   referrerPolicy="no-referrer"
+                  onError={(e) =>
+                    handleStudioImageError(
+                      e,
+                      content.aboutImage,
+                      ORIGINAL_BRAND_ASSETS.artistWithBride
+                    )
+                  }
                   className="aspect-[4/5] w-full object-cover object-top"
                 />
               </div>
@@ -403,13 +413,23 @@ export const AboutPage: React.FC<PageProps> = ({ cms, onNavigate }) => {
           <div className="grid grid-cols-1 gap-10 lg:grid-cols-12 lg:items-center">
             <div className="lg:col-span-5">
               <img
-                src={content.aboutImage || ORIGINAL_BRAND_ASSETS.artistWithBride}
+                src={resolveStudioImageUrl(
+                  content.aboutImage,
+                  ORIGINAL_BRAND_ASSETS.artistWithBride
+                )}
                 alt="Deepika Sharma styling a bride at her Barabanki studio"
                 width={600}
                 height={800}
                 loading="lazy"
                 decoding="async"
                 referrerPolicy="no-referrer"
+                onError={(e) =>
+                  handleStudioImageError(
+                    e,
+                    content.aboutImage,
+                    ORIGINAL_BRAND_ASSETS.artistWithBride
+                  )
+                }
                 className="aspect-[3/4] w-full rounded-3xl object-cover object-top border border-[#D4AF37]/30 shadow-xl"
               />
             </div>
