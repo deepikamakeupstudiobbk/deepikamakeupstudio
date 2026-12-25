@@ -2288,7 +2288,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           priceLabel: '',
                           tiers: [],
                           highlights: ['Skin-safe branded cosmetics', 'Customized finishing'],
-                          image: assetUrl('/src/assets/original/gallery_04_b98095cddb8d.jpg'),
+                          image: assetUrl('/src/assets/original/gallery_04_b98095cddb8d.webp'),
                           imageAlt: 'Studio service look',
                           enabled: true,
                           sortOrder: draft.services.length + 1,
