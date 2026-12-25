@@ -127,7 +127,10 @@ export const GalleryShowcase: React.FC<GalleryShowcaseProps> = ({
                   <img
                     src={item.src}
                     alt={item.alt || accessibleLabel}
+                    width={600}
+                    height={800}
                     loading="lazy"
+                    decoding="async"
                     referrerPolicy="no-referrer"
                     onError={(e) => {
                       const fallback = getDriveImageFallbackUrl(
@@ -211,6 +214,9 @@ export const GalleryShowcase: React.FC<GalleryShowcaseProps> = ({
             <img
               src={activeLightboxItem.src}
               alt={activeLightboxItem.alt || activeLightboxItem.title}
+              width={800}
+              height={1067}
+              decoding="async"
               referrerPolicy="no-referrer"
               onError={(e) => {
                 const fallback = getDriveImageFallbackUrl(
@@ -221,7 +227,7 @@ export const GalleryShowcase: React.FC<GalleryShowcaseProps> = ({
                   e.currentTarget.src = fallback;
                 }
               }}
-              className="max-h-[70dvh] w-auto rounded-xl object-contain border border-[#D4AF37]/30 shadow-2xl"
+              className="max-h-[70dvh] max-w-full w-auto rounded-xl object-contain border border-[#D4AF37]/30 shadow-2xl"
             />
 
             <div className="flex w-full items-center justify-between gap-4 text-[#FAF7F2]">
