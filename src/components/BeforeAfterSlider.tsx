@@ -75,6 +75,10 @@ export const BeforeAfterSlider: React.FC<BeforeAfterSliderProps> = ({
             <img
               src={activePair.afterSrc}
               alt={activePair.afterAlt}
+              width={600}
+              height={800}
+              loading="lazy"
+              decoding="async"
               draggable={false}
               referrerPolicy="no-referrer"
               className="absolute inset-0 h-full w-full object-cover object-top"
@@ -88,6 +92,10 @@ export const BeforeAfterSlider: React.FC<BeforeAfterSliderProps> = ({
               <img
                 src={activePair.beforeSrc}
                 alt={activePair.beforeAlt}
+                width={600}
+                height={800}
+                loading="lazy"
+                decoding="async"
                 draggable={false}
                 referrerPolicy="no-referrer"
                 className="h-full w-full object-cover object-top"
@@ -141,6 +149,10 @@ export const BeforeAfterSlider: React.FC<BeforeAfterSliderProps> = ({
               <img
                 src={activePair.beforeSrc}
                 alt={activePair.beforeAlt}
+                width={300}
+                height={400}
+                loading="lazy"
+                decoding="async"
                 referrerPolicy="no-referrer"
                 className="aspect-[3/4] w-full object-cover object-top"
               />
@@ -152,6 +164,10 @@ export const BeforeAfterSlider: React.FC<BeforeAfterSliderProps> = ({
               <img
                 src={activePair.afterSrc}
                 alt={activePair.afterAlt}
+                width={300}
+                height={400}
+                loading="lazy"
+                decoding="async"
                 referrerPolicy="no-referrer"
                 className="aspect-[3/4] w-full object-cover object-top"
               />
@@ -166,7 +182,7 @@ export const BeforeAfterSlider: React.FC<BeforeAfterSliderProps> = ({
             <p className="mb-2.5 text-xs uppercase tracking-[0.18em] text-[#FAF7F2]/60">
               Select Client Transformation ({pairs.length})
             </p>
-            <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
+            <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
               {pairs.map((pair, idx) => (
                 <button
                   key={pair.id}
@@ -185,6 +201,10 @@ export const BeforeAfterSlider: React.FC<BeforeAfterSliderProps> = ({
                   <img
                     src={pair.afterSrc}
                     alt={pair.title}
+                    width={160}
+                    height={160}
+                    loading="lazy"
+                    decoding="async"
                     referrerPolicy="no-referrer"
                     className="aspect-square w-full object-cover object-top"
                   />
