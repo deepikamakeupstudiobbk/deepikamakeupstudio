@@ -56,7 +56,7 @@ import {
   TransformationPair,
   VerifiedServiceItem,
 } from '../types/studio';
-import { assetUrl } from '../lib/assetUrl';
+import { assetUrl, resolveStudioImageUrl } from '../lib/assetUrl';
 
 export const STUDIO_INFO = {
   businessName: 'Deepika Sharma Makeup Studio & Academy',
@@ -145,48 +145,18 @@ const BUNDLED_ORIGINAL_ASSETS: Record<string, string> = {
   contact_02_99eb01a65bcd: contact02ContactHero,
 };
 
-const AISTUDIO_WEBP_BASENAMES = new Set<string>([
-  'IMG_20260603_111953_510_e6375be0',
-  'IMG_20260603_112018_148_179e323d',
-  'IMG-20260718-WA0004_a3226b19',
-  'IMG_20260814_233049_065_e6375be0',
-  'IMG_20260814_233104_702_b14f5e84',
-  'IMG_20260814_233118_270_287c9197',
-  'IMG_20260814_233147_100_6f910689',
-  'IMG_20260814_233249_061_c0ff8cde',
-  'IMG_20260814_233333_135_6d1771b1',
-  'IMG_20260814_233345_446_c45dc076',
-  'IMG_20260814_233418_360_1eb4b8eb',
-  'IMG_20260814_233428_655_f2d68beb',
-  'IMG_20260814_233440_568_0e240ce4',
-  'IMG_20260814_235759_879_4ddecfda',
-  'IMG_20261214_103453_482555a7',
-  'IMG-20261216-WA0006_0770924d',
-  'IMG-20261218-WA0000_001f6d2a',
-]);
-
 export function resolveBundledStudioAssetUrl(rawUrl?: string, fallback = ''): string {
   const url = String(rawUrl || '').trim();
-  if (!url) return fallback;
+  if (!url) return fallback ? resolveStudioImageUrl(fallback) : '';
 
-  // Match /src/assets/original/<basename>.<ext> (or relative)
+  // Match /src/assets/original/<basename>.<ext> (or relative) -> return Vite-bundled import directly
   const origMatch = url.match(/assets\/original\/([^/?#]+?)\.(?:png|jpe?g|webp)(?:[?#].*)?$/i);
   if (origMatch && BUNDLED_ORIGINAL_ASSETS[origMatch[1]]) {
     return BUNDLED_ORIGINAL_ASSETS[origMatch[1]];
   }
 
-  // Match /assets/aistudio/<basename>.<ext> for converted studio photos
-  const aiMatch = url.match(/\/assets\/aistudio\/([^/?#]+?)\.(?:png|jpe?g|webp)(?:[?#].*)?$/i);
-  if (aiMatch && AISTUDIO_WEBP_BASENAMES.has(aiMatch[1])) {
-    return assetUrl(`/assets/aistudio/${aiMatch[1]}.webp`);
-  }
-
-  // Match certificate base template
-  if (/\/assets\/certificate-template-base\.(?:png|jpe?g|webp)(?:[?#].*)?$/i.test(url)) {
-    return assetUrl('/assets/certificate-template-base.webp');
-  }
-
-  return url;
+  // Delegate Google Drive URLs/IDs, legacy /assets/aistudio/*.jpg->.webp, and SPA-safe paths
+  return resolveStudioImageUrl(url, fallback);
 }
 
 export const SERVICES_CUSTOMIZATION_NOTE =
