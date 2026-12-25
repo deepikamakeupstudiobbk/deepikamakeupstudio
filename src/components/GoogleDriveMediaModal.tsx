@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { STUDIO_CONFIG } from '../config';
+import { handleStudioImageError, resolveStudioImageUrl } from '../lib/assetUrl';
 import {
   buildDrivePreviewUrl,
   createDriveFolder,
@@ -318,6 +319,7 @@ export const GoogleDriveMediaModal: React.FC<GoogleDriveMediaModalProps> = ({
     setManualSaving(true);
     setStatusNotice(null);
     try {
+      await ensureDriveFilePublicRead(fileId);
       const previewUrl = buildDrivePreviewUrl(fileId, manualMediaType);
       const cleanTitle =
         manualTitle.trim() ||
@@ -702,21 +704,24 @@ export const GoogleDriveMediaModal: React.FC<GoogleDriveMediaModalProps> = ({
                     />
                   </div>
 
-                  <label className="inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold btn-champagne cursor-pointer">
+                  <label className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold btn-champagne cursor-pointer">
                     {uploading ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      <Loader2 className="h-4 w-4 animate-spin shrink-0" />
                     ) : (
-                      <Upload className="h-3.5 w-3.5" />
+                      <Upload className="h-4 w-4 shrink-0" />
                     )}
                     <span>
-                      {uploading ? 'Uploading to Drive...' : `Upload Photo / Video`}
+                      {uploading ? 'Uploading to Drive...' : 'Upload Photo / Video'}
                     </span>
                     <input
                       type="file"
                       multiple
                       accept={allowVideo ? 'image/*,video/*' : 'image/*'}
                       className="hidden"
-                      onChange={(e) => handleUploadToDrive(e.target.files)}
+                      onChange={(e) => {
+                        handleUploadToDrive(e.target.files);
+                        e.target.value = '';
+                      }}
                     />
                   </label>
                 </div>
@@ -749,11 +754,23 @@ export const GoogleDriveMediaModal: React.FC<GoogleDriveMediaModalProps> = ({
                           className="flex flex-col overflow-hidden rounded-2xl border border-[#D4AF37]/25 bg-[#0A0A0A]"
                         >
                           <div className="relative aspect-[4/3] w-full bg-[#1B1814] overflow-hidden">
-                            {file.thumbnailLink ? (
+                            {file.thumbnailLink || file.mediaType === 'image' ? (
                               <img
-                                src={file.thumbnailLink.replace(/=s\d+$/, '=s600')}
+                                src={
+                                  file.thumbnailLink
+                                    ? file.thumbnailLink.replace(/=s\d+$/, '=s600')
+                                    : resolveStudioImageUrl(file.id)
+                                }
                                 alt={file.name}
                                 referrerPolicy="no-referrer"
+                                onError={(e) =>
+                                  handleStudioImageError(
+                                    e,
+                                    file.id,
+                                    buildDrivePreviewUrl(file.id, 'image'),
+                                    file.id
+                                  )
+                                }
                                 className="h-full w-full object-cover object-top"
                               />
                             ) : (
