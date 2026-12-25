@@ -105,8 +105,11 @@ export const CertificateTemplate: React.FC<CertificateTemplateProps> = ({
     >
       {/* Exact Official Certificate Artwork Base (1492x1054 scaled to 1120x792) */}
       <img
-        src={assetUrl('/assets/certificate-template-base.jpg')}
+        src={assetUrl('/assets/certificate-template-base.webp')}
         alt="Official Deepika Sharma Makeup Studio & Academy Certificate Format"
+        width={1120}
+        height={792}
+        decoding="async"
         style={{
           position: 'absolute',
           inset: 0,
