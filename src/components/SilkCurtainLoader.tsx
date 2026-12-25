@@ -6,8 +6,8 @@ export const SilkCurtainLoader: React.FC = () => {
   const [fading, setFading] = useState(false);
 
   useEffect(() => {
-    const fadeTimer = window.setTimeout(() => setFading(true), 420);
-    const hideTimer = window.setTimeout(() => setVisible(false), 820);
+    const fadeTimer = window.setTimeout(() => setFading(true), 40);
+    const hideTimer = window.setTimeout(() => setVisible(false), 380);
     return () => {
       window.clearTimeout(fadeTimer);
       window.clearTimeout(hideTimer);
@@ -19,7 +19,7 @@ export const SilkCurtainLoader: React.FC = () => {
   return (
     <div
       aria-hidden="true"
-      className={`fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#141210] transition-opacity duration-500 pointer-events-none ${
+      className={`fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#141210]/90 transition-opacity duration-300 pointer-events-none ${
         fading ? 'opacity-0' : 'opacity-100'
       }`}
     >
@@ -28,6 +28,9 @@ export const SilkCurtainLoader: React.FC = () => {
           <img
             src={ORIGINAL_BRAND_ASSETS.logo}
             alt={STUDIO_INFO.businessName}
+            width={80}
+            height={80}
+            decoding="async"
             className="h-full w-full object-contain"
           />
         </div>
