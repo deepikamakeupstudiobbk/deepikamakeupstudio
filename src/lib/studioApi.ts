@@ -12,6 +12,7 @@ import {
   clearPersistentAdminSession,
   ensureAdminPinRecord,
   fetchAdminPinRecord,
+  fetchBothCmsSnapshotsFromSupabase,
   fetchDraftCmsFromSupabase,
   fetchPublishedCmsFromSupabase,
   publishCmsToSupabase,
@@ -251,7 +252,8 @@ export async function changeAdminPin(payload: {
 
 export async function fetchAdminCmsWorkspace(
   _token: string,
-  fallbackCms?: StudioCMSData
+  fallbackCms?: StudioCMSData,
+  options?: { force?: boolean }
 ): Promise<{
   role: AdminRole;
   draft: StudioCMSData;
@@ -262,10 +264,9 @@ export async function fetchAdminCmsWorkspace(
   conversations: ChatConversationLog[];
   errorLogs: ServerErrorLog[];
 }> {
-  const [draft, published] = await Promise.all([
-    fetchDraftCmsFromSupabase<StudioCMSData>(),
-    fetchPublishedCmsFromSupabase<StudioCMSData>(),
-  ]);
+  const { draft, published } = await fetchBothCmsSnapshotsFromSupabase<StudioCMSData>({
+    force: options?.force,
+  });
   const resolvedPublished = (published || fallbackCms) as StudioCMSData;
   const resolvedDraft = (draft || resolvedPublished) as StudioCMSData;
 
@@ -292,14 +293,27 @@ export async function updateAdminProfile(
 export async function saveAdminDraft(
   _token: string,
   cms: StudioCMSData
-): Promise<{ draft: StudioCMSData; syncedToCloud: boolean }> {
+): Promise<{
+  draft: StudioCMSData;
+  syncedToCloud: boolean;
+  syncError?: string;
+  syncStatus?: number;
+  skippedBase64Count?: number;
+}> {
   return saveDraftCmsToSupabase(cms);
 }
 
 export async function publishAdminCms(
   _token: string,
   cms: StudioCMSData
-): Promise<{ draft: StudioCMSData; published: StudioCMSData; syncedToCloud: boolean }> {
+): Promise<{
+  draft: StudioCMSData;
+  published: StudioCMSData;
+  syncedToCloud: boolean;
+  syncError?: string;
+  syncStatus?: number;
+  skippedBase64Count?: number;
+}> {
   return publishCmsToSupabase(cms);
 }
 
@@ -452,10 +466,7 @@ export async function markAdminNotificationsRead(_token: string): Promise<void> 
 }
 
 export async function downloadCmsBackup(_token: string): Promise<Record<string, unknown>> {
-  const [draft, published] = await Promise.all([
-    fetchDraftCmsFromSupabase<StudioCMSData>(),
-    fetchPublishedCmsFromSupabase<StudioCMSData>(),
-  ]);
+  const { draft, published } = await fetchBothCmsSnapshotsFromSupabase<StudioCMSData>();
   return {
     exportedAt: new Date().toISOString(),
     draft,
