@@ -140,6 +140,7 @@ function buildFallbackCms(): StudioCMSData {
     },
     galleryCategories: GALLERY_CATEGORIES.filter((c) => c !== 'All'),
     gallery: ORIGINAL_GALLERY_ITEMS,
+    deletedGalleryIds: [],
     transformations: VERIFIED_TRANSFORMATIONS,
     services: VERIFIED_SERVICES.map((s, idx) => ({
       ...s,
@@ -240,9 +241,16 @@ export default function App() {
         const base = buildFallbackCms();
         const incomingContent = { ...base.content, ...(res.cms.content || {}) };
         const incomingTeam: StudioTeamCMS = res.cms.team || base.team || DEFAULT_STUDIO_TEAM;
+        const deletedIds = Array.isArray(res.cms.deletedGalleryIds)
+          ? res.cms.deletedGalleryIds.filter((v): v is string => typeof v === 'string' && v.length > 0)
+          : [];
+        const deletedSet = new Set(deletedIds);
+        const hasExplicitGallery = Array.isArray(res.cms.gallery);
+        const rawGallery = hasExplicitGallery ? res.cms.gallery : base.gallery;
         setCms({
           ...base,
           ...res.cms,
+          deletedGalleryIds: deletedIds,
           content: {
             ...incomingContent,
             heroImage: resolveBundledStudioAssetUrl(
@@ -262,13 +270,17 @@ export default function App() {
             Array.isArray(res.cms.galleryCategories) && res.cms.galleryCategories.length > 0
               ? res.cms.galleryCategories
               : base.galleryCategories,
-          gallery:
-            Array.isArray(res.cms.gallery) && res.cms.gallery.length > 0
-              ? res.cms.gallery.map((g) => ({
-                  ...g,
-                  src: resolveBundledStudioAssetUrl(g.src, g.src),
-                }))
-              : base.gallery,
+          gallery: rawGallery
+            .filter((g) => {
+              if (deletedSet.has(g.id)) return false;
+              if (g.driveFileId && deletedSet.has(g.driveFileId)) return false;
+              if (g.src && !g.src.startsWith('data:') && deletedSet.has(g.src)) return false;
+              return true;
+            })
+            .map((g) => ({
+              ...g,
+              src: resolveBundledStudioAssetUrl(g.src, g.src),
+            })),
           services:
             Array.isArray(res.cms.services) && res.cms.services.length > 0
               ? res.cms.services.map((s) => ({
@@ -362,16 +374,26 @@ export default function App() {
         photoUrl: resolveBundledStudioAssetUrl(m.photoUrl, ''),
       })),
     };
-    const cleanedCmsGallery: OriginalGalleryItem[] = cms.gallery.map((g) => {
-      const cleanTitle = getDisplayGalleryTitle(g.title);
-      return {
-        ...g,
-        src: resolveBundledStudioAssetUrl(g.src, g.src),
-        title: cleanTitle,
-        caption: getDisplayGalleryCaption(g.caption),
-        alt: getDisplayGalleryTitle(g.alt) || cleanTitle || g.category || 'Studio Look',
-      };
-    });
+    const deletedSet = new Set(cms.deletedGalleryIds || []);
+    const isDeleted = (item: { id?: string; driveFileId?: string; src?: string }) => {
+      if (item.id && deletedSet.has(item.id)) return true;
+      if (item.driveFileId && deletedSet.has(item.driveFileId)) return true;
+      if (item.src && !item.src.startsWith('data:') && deletedSet.has(item.src)) return true;
+      return false;
+    };
+
+    const cleanedCmsGallery: OriginalGalleryItem[] = cms.gallery
+      .map((g) => {
+        const cleanTitle = getDisplayGalleryTitle(g.title);
+        return {
+          ...g,
+          src: resolveBundledStudioAssetUrl(g.src, g.src),
+          title: cleanTitle,
+          caption: getDisplayGalleryCaption(g.caption),
+          alt: getDisplayGalleryTitle(g.alt) || cleanTitle || g.category || 'Studio Look',
+        };
+      })
+      .filter((g) => !isDeleted(g));
 
     if (supabaseGallery.length === 0) {
       return {
@@ -384,7 +406,13 @@ export default function App() {
       cleanedCmsGallery.map((g) => g.driveFileId).filter(Boolean) as string[]
     );
     const cloudItems: OriginalGalleryItem[] = supabaseGallery
-      .filter((m) => !existingDriveIds.has(m.drive_file_id))
+      .filter((m) => {
+        if (existingDriveIds.has(m.drive_file_id)) return false;
+        if (isDeleted({ id: `sb-${m.id}`, driveFileId: m.drive_file_id, src: m.preview_url })) {
+          return false;
+        }
+        return true;
+      })
       .map((m, idx) => {
         const cleanTitle = getDisplayGalleryTitle(m.title);
         return {
