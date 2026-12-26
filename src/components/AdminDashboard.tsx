@@ -52,8 +52,11 @@ import {
 } from '../lib/googleDrive';
 import {
   CMS_DRAFT_CACHE_KEY,
+  CMS_PUBLISHED_CACHE_KEY,
   deleteSupabaseGalleryMediaItem,
   fetchSupabaseGalleryMedia,
+  isDataUrl,
+  readCmsFromLocalStorage,
   saveSupabaseGalleryMedia,
 } from '../lib/supabaseClient';
 import {
@@ -253,7 +256,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   // ---------------- WORKSPACE STATE ----------------
   const [activeTab, setActiveTab] = useState<AdminTab>(initialTab);
-  const [draft, setDraft] = useState<StudioCMSData | null>(null);
+  const [draft, setDraft] = useState<StudioCMSData | null>(() => {
+    const cachedDraft = readCmsFromLocalStorage<StudioCMSData>(CMS_DRAFT_CACHE_KEY);
+    if (cachedDraft && cachedDraft.content) return cachedDraft;
+    const cachedPub = readCmsFromLocalStorage<StudioCMSData>(CMS_PUBLISHED_CACHE_KEY);
+    if (cachedPub && cachedPub.content) return cachedPub;
+    return fallbackCms || null;
+  });
   const [dirty, setDirty] = useState(false);
   const [bookings, setBookings] = useState<StudioBookingRecord[]>([]);
   const [adminProfile, setAdminProfile] = useState<AdminProfileInfo>({
@@ -357,15 +366,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   onMediaChangedRef.current = onSupabaseMediaChanged;
   const draftRef = useRef<StudioCMSData | null>(draft);
   draftRef.current = draft;
+  const dirtyRef = useRef<boolean>(dirty);
+  dirtyRef.current = dirty;
 
-  const loadWorkspace = useCallback(async () => {
+  const loadWorkspace = useCallback(async (force = false) => {
     if (!token) return;
     setLoadingWorkspace(true);
     try {
       const [ws, sbRows] = await Promise.all([
-        fetchAdminCmsWorkspace(token, fallbackCmsRef.current),
-        fetchSupabaseGalleryMedia().catch(() => []),
+        fetchAdminCmsWorkspace(token, fallbackCmsRef.current, { force }),
+        fetchSupabaseGalleryMedia({ force }).catch(() => []),
       ]);
+      // Avoid overwriting active edits made while background sync was in flight
+      if (!force && dirtyRef.current && draftRef.current) {
+        if (ws.adminProfile) setAdminProfile(ws.adminProfile);
+        setBookings(ws.appointments || []);
+        return;
+      }
       const baseCms = (ws.draft && ws.draft.content ? ws.draft : fallbackCmsRef.current) || null;
       if (baseCms) {
         const deletedIds = Array.isArray(baseCms.deletedGalleryIds)
@@ -460,7 +477,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   useEffect(() => {
     if (token) {
-      loadWorkspace();
+      void loadWorkspace(false);
     }
   }, [token, loadWorkspace]);
 
@@ -685,11 +702,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       const res = await saveAdminDraft(token, draft);
       setDraft(res.draft);
       setDirty(false);
-      showSuccess(
-        res.syncedToCloud
-          ? 'Draft saved safely to Supabase cloud! Tap "Publish & Update Website" to push changes live.'
-          : 'Draft saved locally. Tap "Publish & Update Website" when online to sync across devices.'
-      );
+      if (res.syncedToCloud) {
+        const skippedNote =
+          res.skippedBase64Count && res.skippedBase64Count > 0
+            ? ` (${res.skippedBase64Count} local base64 image(s) kept locally only — use Google Drive for cross-device sync.)`
+            : '';
+        showSuccess(
+          `Draft saved safely to Supabase cloud!${skippedNote} Tap "Publish & Update Website" to push changes live.`
+        );
+      } else {
+        showError(
+          `Draft saved locally, but Supabase sync failed: ${res.syncError || 'Unknown error'}`
+        );
+      }
     } catch (err) {
       showError(err instanceof Error ? err.message : 'Failed to save draft.');
     } finally {
@@ -705,11 +730,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       setDraft(res.draft);
       setDirty(false);
       onLiveCmsPublished();
-      showSuccess(
-        res.syncedToCloud
-          ? 'Published! All updates are now live across all devices via Supabase.'
-          : 'Published locally (Supabase cloud sync pending—check internet connection).'
-      );
+      if (res.syncedToCloud) {
+        const skippedNote =
+          res.skippedBase64Count && res.skippedBase64Count > 0
+            ? ` (${res.skippedBase64Count} local base64 image(s) kept in this browser only — use Google Drive for fast cross-device photos.)`
+            : '';
+        showSuccess(
+          `Published! All updates are now live across all devices via Supabase.${skippedNote}`
+        );
+      } else {
+        showError(
+          `Published locally, but Supabase cloud sync failed: ${res.syncError || 'Unknown error'}${
+            res.syncStatus ? ` (HTTP ${res.syncStatus})` : ''
+          }`
+        );
+      }
     } catch (err) {
       showError(err instanceof Error ? err.message : 'Failed to publish updates.');
     } finally {
@@ -768,19 +803,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim()
         );
 
-        try {
-          await saveSupabaseGalleryMedia({
-            drive_file_id: localId,
-            preview_url: compressedDataUrl,
-            category: chosenCategory,
-            title: cleanTitle,
-            media_type: 'image',
-            folder_name: 'Phone / Camera Upload',
-          });
-        } catch {
-          // Persisted inside CMS draft/localStorage cache and synced on Publish
-        }
-
+        // Do NOT store heavy base64 blobs in Supabase gallery_media (keeps DB fast).
+        // Local Phone/Camera images stay cached on this browser; use Google Drive for fast cloud sync.
         addedItems.push({
           id: localId,
           src: compressedDataUrl,
@@ -806,7 +830,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       }));
       onSupabaseMediaChanged?.();
       showSuccess(
-        `Added directly from Phone/Camera to Gallery! (${addedItems.length} photo(s) in "${chosenCategory}")`
+        `Added directly from Phone/Camera to Gallery! (${addedItems.length} photo(s) in "${chosenCategory}" — stored locally to keep Supabase fast; use Google Drive for cross-device photos.)`
       );
     } catch (err) {
       showError(
@@ -867,17 +891,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     };
 
     const galId = input.afterDriveId || `ba-${Date.now()}`;
-    try {
-      await saveSupabaseGalleryMedia({
-        drive_file_id: galId,
-        preview_url: input.afterSrc,
-        category: 'Before & After',
-        title: cleanTitle,
-        media_type: 'image',
-        folder_name: 'Before & After',
-      });
-    } catch {
-      // Also saved inside CMS draft & publish snapshot
+    if (!isDataUrl(input.afterSrc)) {
+      try {
+        await saveSupabaseGalleryMedia({
+          drive_file_id: galId,
+          preview_url: input.afterSrc,
+          category: 'Before & After',
+          title: cleanTitle,
+          media_type: 'image',
+          folder_name: 'Before & After',
+        });
+      } catch (err) {
+        console.error('[Before & After Supabase sync skipped]', err);
+      }
     }
 
     mutateDraft((p) => ({
@@ -1382,12 +1408,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
             <button
               type="button"
-              onClick={loadWorkspace}
+              onClick={() => void loadWorkspace(true)}
               disabled={loadingWorkspace}
               className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border border-[#D4AF37]/30 px-3 py-2 text-xs font-medium hover:border-[#D4AF37] cursor-pointer"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loadingWorkspace ? 'animate-spin' : ''}`} />
-              <span>Refresh</span>
+              <span>{loadingWorkspace ? 'Syncing...' : 'Refresh'}</span>
             </button>
 
             <button
@@ -2790,13 +2816,27 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                         driveFileId: item.driveFileId,
                                         previewUrl: item.src,
                                       });
+                                      let syncOk = true;
+                                      let syncErr: string | undefined;
                                       if (token) {
-                                        await publishAdminCms(token, nextDraft);
+                                        const res = await publishAdminCms(token, nextDraft);
+                                        syncOk = res.syncedToCloud;
+                                        syncErr = res.syncError;
                                       }
                                       onMediaChangedRef.current?.();
-                                      showSuccess(`Deleted "${displayLabel}" permanently across all devices & /gallery.`);
-                                    } catch {
-                                      showSuccess(`Deleted "${displayLabel}" locally. Tap "Publish & Update Website" to sync cloud.`);
+                                      if (syncOk) {
+                                        showSuccess(`Deleted "${displayLabel}" permanently across all devices & /gallery.`);
+                                      } else {
+                                        showError(
+                                          `Deleted "${displayLabel}" locally, but Supabase sync failed: ${syncErr || 'Unknown error'}`
+                                        );
+                                      }
+                                    } catch (err) {
+                                      showError(
+                                        `Deleted "${displayLabel}" locally, but Supabase sync failed: ${
+                                          err instanceof Error ? err.message : 'Unknown error'
+                                        }`
+                                      );
                                     }
                                   })();
                                 },
@@ -2917,14 +2957,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       setDraft(res.draft);
                       setDirty(false);
                       onLiveCmsPublished();
-                      showSuccess(
-                        res.syncedToCloud
-                          ? 'Our Team updated and published live across all devices!'
-                          : 'Our Team saved locally and updated on website.'
-                      );
-                    } catch {
+                      if (res.syncedToCloud) {
+                        showSuccess('Our Team updated and published live across all devices!');
+                      } else {
+                        showError(
+                          `Our Team saved locally, but Supabase sync failed: ${res.syncError || 'Unknown error'}`
+                        );
+                      }
+                    } catch (err) {
                       setDirty(false);
-                      showSuccess('Our Team updated and saved locally!');
+                      showError(
+                        `Our Team saved locally, but Supabase sync failed: ${
+                          err instanceof Error ? err.message : 'Unknown error'
+                        }`
+                      );
                     }
                   }}
                   onOpenDrivePicker={({ targetLabel, onSelectedUrl }) =>
