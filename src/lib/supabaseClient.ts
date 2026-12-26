@@ -109,6 +109,34 @@ export async function deleteSupabaseGalleryMediaById(id: string): Promise<void> 
   if (error) throw new Error(error.message);
 }
 
+/**
+ * Deletes a gallery_media row by any known identifier (Supabase row id, drive_file_id, or preview_url).
+ */
+export async function deleteSupabaseGalleryMediaItem(target: {
+  id?: string;
+  driveFileId?: string;
+  previewUrl?: string;
+}): Promise<void> {
+  const tasks: Array<Promise<unknown>> = [];
+  if (target.driveFileId) {
+    tasks.push(deleteSupabaseGalleryMediaByDriveId(target.driveFileId).catch(() => {}));
+  }
+  if (target.id && target.id.startsWith('sb-')) {
+    const rawRowId = target.id.slice(3);
+    if (rawRowId) {
+      tasks.push(deleteSupabaseGalleryMediaById(rawRowId).catch(() => {}));
+    }
+  }
+  if (target.previewUrl && !target.previewUrl.startsWith('data:') && target.previewUrl.length < 500) {
+    tasks.push(
+      Promise.resolve(
+        supabase.from('gallery_media').delete().eq('preview_url', target.previewUrl)
+      ).catch(() => {})
+    );
+  }
+  await Promise.allSettled(tasks);
+}
+
 // ---------------- FULL CMS SNAPSHOT SYNC (Supabase + localStorage cache) ----------------
 
 function readCmsFromLocalStorage<T>(key: string): T | null {
@@ -207,7 +235,9 @@ export async function publishCmsToSupabase<
     updatedAt?: string;
     publishedAt?: string;
     team?: unknown;
+    deletedGalleryIds?: string[];
     gallery?: Array<{
+      id?: string;
       driveFileId?: string;
       src: string;
       category: string;
@@ -217,8 +247,24 @@ export async function publishCmsToSupabase<
   },
 >(cms: T): Promise<{ draft: T; published: T; syncedToCloud: boolean }> {
   const now = new Date().toISOString();
+  const dedupedDeleted = Array.isArray(cms.deletedGalleryIds)
+    ? Array.from(new Set(cms.deletedGalleryIds.filter((v) => typeof v === 'string' && v.trim())))
+    : [];
+  const deletedSet = new Set(dedupedDeleted);
+
+  const filteredGallery = Array.isArray(cms.gallery)
+    ? cms.gallery.filter((item) => {
+        if (item.id && deletedSet.has(item.id)) return false;
+        if (item.driveFileId && deletedSet.has(item.driveFileId)) return false;
+        if (item.src && !item.src.startsWith('data:') && deletedSet.has(item.src)) return false;
+        return true;
+      })
+    : cms.gallery;
+
   const nextCms: T = {
     ...cms,
+    deletedGalleryIds: dedupedDeleted,
+    gallery: filteredGallery,
     version: (cms.version || 1) + 1,
     updatedAt: now,
     publishedAt: now,
@@ -238,7 +284,7 @@ export async function publishCmsToSupabase<
     saveCmsSnapshotRow(CMS_DRAFT_DRIVE_ID, 'Draft Studio CMS', CMS_DRAFT_CACHE_KEY, nextCms),
   ]);
 
-  // Also ensure Drive-backed gallery items are synced cleanly as gallery_media rows
+  // Ensure Drive/local-backed non-deleted gallery items are synced cleanly as gallery_media rows
   if (Array.isArray(nextCms.gallery)) {
     const driveItems = nextCms.gallery.filter((item) => item.driveFileId && item.src).slice(0, 50);
     await Promise.allSettled(
