@@ -49,6 +49,12 @@ export interface SelectedDriveMediaResult {
   supabaseRecord?: SupabaseGalleryMediaRecord;
 }
 
+export interface SelectedDrivePairResult {
+  before: SelectedDriveMediaResult;
+  after: SelectedDriveMediaResult;
+  title: string;
+}
+
 interface GoogleDriveMediaModalProps {
   open: boolean;
   onClose: () => void;
@@ -57,6 +63,7 @@ interface GoogleDriveMediaModalProps {
   targetLabel?: string;
   allowVideo?: boolean;
   onSelectMedia: (media: SelectedDriveMediaResult) => void;
+  onSelectPair?: (pair: SelectedDrivePairResult) => void;
 }
 
 export const GoogleDriveMediaModal: React.FC<GoogleDriveMediaModalProps> = ({
@@ -67,6 +74,7 @@ export const GoogleDriveMediaModal: React.FC<GoogleDriveMediaModalProps> = ({
   targetLabel = 'Studio Media',
   allowVideo = true,
   onSelectMedia,
+  onSelectPair,
 }) => {
   const [driveConnected, setDriveConnected] = useState<boolean>(() => Boolean(getStoredDriveToken()));
   const [connecting, setConnecting] = useState(false);
@@ -93,6 +101,14 @@ export const GoogleDriveMediaModal: React.FC<GoogleDriveMediaModalProps> = ({
   const [manualMediaType, setManualMediaType] = useState<'image' | 'video'>('image');
   const [manualSaving, setManualSaving] = useState(false);
 
+  // 2-Step Before & After Pair Mode state
+  const [pairBefore, setPairBefore] = useState<SelectedDriveMediaResult | null>(null);
+  const [pairAfter, setPairAfter] = useState<SelectedDriveMediaResult | null>(null);
+  const [savingPair, setSavingPair] = useState(false);
+
+  const isBeforeAfterPairMode =
+    Boolean(onSelectPair) && selectedCategory.trim().toLowerCase() === 'before & after';
+
   const [statusNotice, setStatusNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(
     null
   );
@@ -101,6 +117,8 @@ export const GoogleDriveMediaModal: React.FC<GoogleDriveMediaModalProps> = ({
     if (open) {
       setSelectedCategory(defaultCategory || categories[0] || 'Bridal Makeup');
       setDriveConnected(Boolean(getStoredDriveToken()));
+      setPairBefore(null);
+      setPairAfter(null);
       setStatusNotice(null);
     }
   }, [open, defaultCategory, categories]);
@@ -238,11 +256,56 @@ export const GoogleDriveMediaModal: React.FC<GoogleDriveMediaModalProps> = ({
     return allFolders.find((f) => f.id === selectedFolderId)?.name || 'Selected Folder';
   }, [selectedFolderId, allFolders]);
 
-  const handlePickDriveFile = async (file: DriveMediaItem) => {
-    if (!allowVideo && file.mediaType === 'video') {
+  const handleSaveSelectedPair = async () => {
+    if (!pairBefore || !pairAfter || !onSelectPair) return;
+    setSavingPair(true);
+    setStatusNotice(null);
+    try {
+      const resolvedPairTitle =
+        customTitle.trim() ||
+        pairAfter.title ||
+        pairBefore.title ||
+        'Bridal Transformation';
+
+      try {
+        await saveSupabaseGalleryMedia({
+          drive_file_id: pairAfter.driveFileId,
+          preview_url: pairAfter.previewUrl,
+          category: 'Before & After',
+          title: resolvedPairTitle,
+          media_type: 'image',
+          folder_name: pairAfter.folderName || currentFolderName,
+        });
+      } catch {
+        // Pair is still saved inside CMS draft/publish snapshot
+      }
+
+      onSelectPair({
+        before: pairBefore,
+        after: pairAfter,
+        title: resolvedPairTitle,
+      });
+      setPairBefore(null);
+      setPairAfter(null);
+      setCustomTitle('');
+      onClose();
+    } catch (err) {
       setStatusNotice({
         type: 'err',
-        text: 'Please choose an image file for this slot (videos are supported in Image Gallery).',
+        text: err instanceof Error ? err.message : 'Failed saving Before & After pair.',
+      });
+    } finally {
+      setSavingPair(false);
+    }
+  };
+
+  const handlePickDriveFile = async (file: DriveMediaItem) => {
+    if ((!allowVideo || isBeforeAfterPairMode) && file.mediaType === 'video') {
+      setStatusNotice({
+        type: 'err',
+        text: isBeforeAfterPairMode
+          ? 'Please choose an image file for Before & After comparison pairs.'
+          : 'Please choose an image file for this slot (videos are supported in Image Gallery).',
       });
       return;
     }
@@ -256,6 +319,38 @@ export const GoogleDriveMediaModal: React.FC<GoogleDriveMediaModalProps> = ({
         customTitle.trim() ||
         file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim() ||
         'Studio Look';
+
+      // In 2-Step Before & After Pair Mode, stage Step 1 (BEFORE) -> Step 2 (AFTER)
+      if (isBeforeAfterPairMode && onSelectPair) {
+        const picked: SelectedDriveMediaResult = {
+          driveFileId: file.id,
+          previewUrl,
+          title: resolvedTitle,
+          category: 'Before & After',
+          mediaType: 'image',
+          folderName: currentFolderName,
+        };
+        if (!pairBefore) {
+          setPairBefore(picked);
+          setStatusNotice({
+            type: 'ok',
+            text: `Step 1 complete! BEFORE photo selected ("${resolvedTitle}"). Now click the AFTER photo.`,
+          });
+        } else if (!pairAfter) {
+          setPairAfter(picked);
+          setStatusNotice({
+            type: 'ok',
+            text: `Step 2 complete! Both photos ready. Tap "✓ Save Pair to Before & After" above.`,
+          });
+        } else {
+          setPairAfter(picked);
+          setStatusNotice({
+            type: 'ok',
+            text: `AFTER photo replaced ("${resolvedTitle}"). Tap "✓ Save Pair to Before & After" above.`,
+          });
+        }
+        return;
+      }
 
       let supabaseRecord: SupabaseGalleryMediaRecord | undefined;
       try {
@@ -324,6 +419,33 @@ export const GoogleDriveMediaModal: React.FC<GoogleDriveMediaModalProps> = ({
       const cleanTitle =
         manualTitle.trim() ||
         (manualMediaType === 'video' ? 'Studio Video Showcase' : 'Studio Makeup Portrait');
+
+      if (isBeforeAfterPairMode && onSelectPair) {
+        const picked: SelectedDriveMediaResult = {
+          driveFileId: fileId,
+          previewUrl,
+          title: cleanTitle,
+          category: 'Before & After',
+          mediaType: 'image',
+          folderName: 'Manual Link',
+        };
+        if (!pairBefore) {
+          setPairBefore(picked);
+          setStatusNotice({
+            type: 'ok',
+            text: 'Step 1 complete! BEFORE photo linked. Now paste or select the AFTER photo.',
+          });
+        } else {
+          setPairAfter(picked);
+          setStatusNotice({
+            type: 'ok',
+            text: 'Step 2 complete! Tap "✓ Save Pair to Before & After" above.',
+          });
+        }
+        setManualInput('');
+        setManualTitle('');
+        return;
+      }
 
       let supabaseRecord: SupabaseGalleryMediaRecord | undefined;
       try {
@@ -457,17 +579,102 @@ export const GoogleDriveMediaModal: React.FC<GoogleDriveMediaModalProps> = ({
           </div>
           <div className="sm:col-span-7 flex items-center gap-2">
             <label className="text-[11px] font-semibold uppercase tracking-wider text-[#FAF7F2]/70 shrink-0">
-              Optional Title:
+              {isBeforeAfterPairMode ? 'Look Title:' : 'Optional Title:'}
             </label>
             <input
               type="text"
               value={customTitle}
               onChange={(e) => setCustomTitle(e.target.value)}
-              placeholder="Leave blank to use file name automatically"
+              placeholder={
+                isBeforeAfterPairMode
+                  ? 'e.g. HD Bridal Transformation'
+                  : 'Leave blank to use file name automatically'
+              }
               className="flex-1 rounded-xl border border-[#D4AF37]/30 bg-[#0A0A0A] px-3 py-1.5 text-xs"
             />
           </div>
         </div>
+
+        {/* 2-Step Before & After Pair Mode Banner */}
+        {isBeforeAfterPairMode && (
+          <div className="border-b border-[#D4AF37]/30 bg-gradient-to-r from-[#1A1610] via-[#221C11] to-[#1A1610] px-5 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <button
+                  type="button"
+                  onClick={() => pairBefore && setPairBefore(null)}
+                  title={pairBefore ? 'Click to change BEFORE photo' : undefined}
+                  className={`inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 font-semibold transition-colors cursor-pointer ${
+                    pairBefore
+                      ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-300'
+                      : 'border-[#E6C86E] bg-[#D4AF37]/20 text-[#E6C86E]'
+                  }`}
+                >
+                  {pairBefore ? (
+                    <img
+                      src={resolveStudioImageUrl(pairBefore.previewUrl)}
+                      alt="Selected BEFORE"
+                      referrerPolicy="no-referrer"
+                      className="h-6 w-6 rounded object-cover object-top"
+                    />
+                  ) : (
+                    <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[#D4AF37] text-[10px] font-bold text-[#141210]">
+                      1
+                    </span>
+                  )}
+                  <span>
+                    {pairBefore ? '✓ BEFORE Selected' : 'Step 1: Select BEFORE Photo'}
+                  </span>
+                </button>
+
+                <span className="text-[#D4AF37]/70 font-bold">→</span>
+
+                <button
+                  type="button"
+                  onClick={() => pairAfter && setPairAfter(null)}
+                  title={pairAfter ? 'Click to change AFTER photo' : undefined}
+                  className={`inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 font-semibold transition-colors cursor-pointer ${
+                    pairAfter
+                      ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-300'
+                      : pairBefore
+                      ? 'border-[#E6C86E] bg-[#D4AF37]/20 text-[#E6C86E]'
+                      : 'border-white/15 bg-white/5 text-[#FAF7F2]/55'
+                  }`}
+                >
+                  {pairAfter ? (
+                    <img
+                      src={resolveStudioImageUrl(pairAfter.previewUrl)}
+                      alt="Selected AFTER"
+                      referrerPolicy="no-referrer"
+                      className="h-6 w-6 rounded object-cover object-top"
+                    />
+                  ) : (
+                    <span className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-current text-[10px] font-bold">
+                      2
+                    </span>
+                  )}
+                  <span>
+                    {pairAfter ? '✓ AFTER Selected' : 'Step 2: Select AFTER Photo'}
+                  </span>
+                </button>
+              </div>
+
+              <button
+                type="button"
+                disabled={!pairBefore || !pairAfter || savingPair}
+                onClick={handleSaveSelectedPair}
+                className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold btn-champagne cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                {savingPair ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Check className="h-3.5 w-3.5" />
+                )}
+                <span>{savingPair ? 'Saving Pair...' : '✓ Save Pair to Before & After'}</span>
+              </button>
+            </div>
+          </div>
+        )}
 
         {statusNotice && (
           <div
@@ -823,7 +1030,19 @@ export const GoogleDriveMediaModal: React.FC<GoogleDriveMediaModalProps> = ({
                                   ) : (
                                     <Check className="h-3 w-3" />
                                   )}
-                                  <span>{isSelecting ? 'Syncing...' : 'Select & Sync'}</span>
+                                  <span>
+                                    {isSelecting
+                                      ? 'Syncing...'
+                                      : isBeforeAfterPairMode
+                                      ? pairBefore?.driveFileId === file.id
+                                        ? '✓ BEFORE'
+                                        : pairAfter?.driveFileId === file.id
+                                        ? '✓ AFTER'
+                                        : !pairBefore
+                                        ? 'Pick as BEFORE'
+                                        : 'Pick as AFTER'
+                                      : 'Select & Sync'}
+                                  </span>
                                 </button>
                                 <button
                                   type="button"
