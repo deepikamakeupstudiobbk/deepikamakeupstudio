@@ -1,5 +1,7 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeftRight, Sparkles } from 'lucide-react';
+import { ORIGINAL_BRAND_ASSETS } from '../data/originalStudioData';
+import { handleStudioImageError, resolveStudioImageUrl } from '../lib/assetUrl';
 import { TransformationPair } from '../types/studio';
 
 interface BeforeAfterSliderProps {
@@ -23,7 +25,23 @@ export const BeforeAfterSlider: React.FC<BeforeAfterSliderProps> = ({
   const pairs = compact ? transformations.slice(0, 6) : transformations;
   const activePair: TransformationPair | undefined = pairs[activeIndex] || transformations[0];
 
+  useEffect(() => {
+    if (activeIndex >= pairs.length && pairs.length > 0) {
+      setActiveIndex(0);
+      setSliderPercent(52);
+    }
+  }, [activeIndex, pairs.length]);
+
   if (!activePair) return null;
+
+  const resolvedAfterSrc = resolveStudioImageUrl(
+    activePair.afterSrc,
+    ORIGINAL_BRAND_ASSETS.artistWithBride
+  );
+  const resolvedBeforeSrc = resolveStudioImageUrl(
+    activePair.beforeSrc,
+    ORIGINAL_BRAND_ASSETS.artistWithBride
+  );
 
   const updateFromClientX = (clientX: number) => {
     const el = containerRef.current;
@@ -73,7 +91,8 @@ export const BeforeAfterSlider: React.FC<BeforeAfterSliderProps> = ({
           >
             {/* After Makeup (Full Base Layer) */}
             <img
-              src={activePair.afterSrc}
+              key={`stage-after-${activePair.id}-${activePair.afterSrc}`}
+              src={resolvedAfterSrc}
               alt={activePair.afterAlt}
               width={600}
               height={800}
@@ -81,6 +100,13 @@ export const BeforeAfterSlider: React.FC<BeforeAfterSliderProps> = ({
               decoding="async"
               draggable={false}
               referrerPolicy="no-referrer"
+              onError={(e) =>
+                handleStudioImageError(
+                  e,
+                  activePair.afterSrc,
+                  ORIGINAL_BRAND_ASSETS.artistWithBride
+                )
+              }
               className="absolute inset-0 h-full w-full object-cover object-top"
             />
 
@@ -90,7 +116,8 @@ export const BeforeAfterSlider: React.FC<BeforeAfterSliderProps> = ({
               style={{ clipPath: `inset(0 ${100 - sliderPercent}% 0 0)` }}
             >
               <img
-                src={activePair.beforeSrc}
+                key={`stage-before-${activePair.id}-${activePair.beforeSrc}`}
+                src={resolvedBeforeSrc}
                 alt={activePair.beforeAlt}
                 width={600}
                 height={800}
@@ -98,6 +125,13 @@ export const BeforeAfterSlider: React.FC<BeforeAfterSliderProps> = ({
                 decoding="async"
                 draggable={false}
                 referrerPolicy="no-referrer"
+                onError={(e) =>
+                  handleStudioImageError(
+                    e,
+                    activePair.beforeSrc,
+                    ORIGINAL_BRAND_ASSETS.artistWithBride
+                  )
+                }
                 className="h-full w-full object-cover object-top"
               />
             </div>
@@ -147,13 +181,21 @@ export const BeforeAfterSlider: React.FC<BeforeAfterSliderProps> = ({
           <div className="grid grid-cols-2 gap-3 max-w-sm">
             <div className="overflow-hidden rounded-xl border border-[#D4AF37]/25 bg-[#1A1714]">
               <img
-                src={activePair.beforeSrc}
+                key={`thumb-before-${activePair.id}-${activePair.beforeSrc}`}
+                src={resolvedBeforeSrc}
                 alt={activePair.beforeAlt}
                 width={300}
                 height={400}
                 loading="lazy"
                 decoding="async"
                 referrerPolicy="no-referrer"
+                onError={(e) =>
+                  handleStudioImageError(
+                    e,
+                    activePair.beforeSrc,
+                    ORIGINAL_BRAND_ASSETS.artistWithBride
+                  )
+                }
                 className="aspect-[3/4] w-full object-cover object-top"
               />
               <p className="px-2.5 py-1.5 text-center text-[11px] font-medium text-[#FAF7F2]/80">
@@ -162,13 +204,21 @@ export const BeforeAfterSlider: React.FC<BeforeAfterSliderProps> = ({
             </div>
             <div className="overflow-hidden rounded-xl border border-[#D4AF37]/40 bg-[#1A1714]">
               <img
-                src={activePair.afterSrc}
+                key={`thumb-after-${activePair.id}-${activePair.afterSrc}`}
+                src={resolvedAfterSrc}
                 alt={activePair.afterAlt}
                 width={300}
                 height={400}
                 loading="lazy"
                 decoding="async"
                 referrerPolicy="no-referrer"
+                onError={(e) =>
+                  handleStudioImageError(
+                    e,
+                    activePair.afterSrc,
+                    ORIGINAL_BRAND_ASSETS.artistWithBride
+                  )
+                }
                 className="aspect-[3/4] w-full object-cover object-top"
               />
               <p className="px-2.5 py-1.5 text-center text-[11px] font-semibold text-[#E6C86E]">
@@ -199,13 +249,20 @@ export const BeforeAfterSlider: React.FC<BeforeAfterSliderProps> = ({
                   }`}
                 >
                   <img
-                    src={pair.afterSrc}
+                    src={resolveStudioImageUrl(pair.afterSrc, ORIGINAL_BRAND_ASSETS.artistWithBride)}
                     alt={pair.title}
                     width={160}
                     height={160}
                     loading="lazy"
                     decoding="async"
                     referrerPolicy="no-referrer"
+                    onError={(e) =>
+                      handleStudioImageError(
+                        e,
+                        pair.afterSrc,
+                        ORIGINAL_BRAND_ASSETS.artistWithBride
+                      )
+                    }
                     className="aspect-square w-full object-cover object-top"
                   />
                 </button>
