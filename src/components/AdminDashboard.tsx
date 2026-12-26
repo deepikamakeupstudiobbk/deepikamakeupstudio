@@ -52,7 +52,8 @@ import {
 } from '../lib/googleDrive';
 import {
   CMS_DRAFT_CACHE_KEY,
-  deleteSupabaseGalleryMediaByDriveId,
+  deleteSupabaseGalleryMediaItem,
+  fetchSupabaseGalleryMedia,
   saveSupabaseGalleryMedia,
 } from '../lib/supabaseClient';
 import {
@@ -288,6 +289,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   // ---------------- TAB-SPECIFIC FORM STATE ----------------
   const [newCategoryName, setNewCategoryName] = useState('');
   const [uploadTargetCategory, setUploadTargetCategory] = useState('Bridal Makeup');
+  const [adminGalleryFilter, setAdminGalleryFilter] = useState<string>('All');
   const [galleryPreviewIds, setGalleryPreviewIds] = useState<Record<string, boolean>>({});
   const [driveUrlInput, setDriveUrlInput] = useState('');
   const [driveTitleInput, setDriveTitleInput] = useState('');
@@ -360,18 +362,80 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     if (!token) return;
     setLoadingWorkspace(true);
     try {
-      const ws = await fetchAdminCmsWorkspace(token, fallbackCmsRef.current);
-      if (ws.draft && ws.draft.content) {
-        setDraft(ws.draft);
-        draftRef.current = ws.draft;
-        if (ws.draft.galleryCategories?.length > 0) {
+      const [ws, sbRows] = await Promise.all([
+        fetchAdminCmsWorkspace(token, fallbackCmsRef.current),
+        fetchSupabaseGalleryMedia().catch(() => []),
+      ]);
+      const baseCms = (ws.draft && ws.draft.content ? ws.draft : fallbackCmsRef.current) || null;
+      if (baseCms) {
+        const deletedIds = Array.isArray(baseCms.deletedGalleryIds)
+          ? baseCms.deletedGalleryIds.filter((v): v is string => typeof v === 'string' && v.length > 0)
+          : [];
+        const deletedSet = new Set(deletedIds);
+        const isDeleted = (item: { id?: string; driveFileId?: string; src?: string }) => {
+          if (item.id && deletedSet.has(item.id)) return true;
+          if (item.driveFileId && deletedSet.has(item.driveFileId)) return true;
+          if (item.src && !item.src.startsWith('data:') && deletedSet.has(item.src)) return true;
+          return false;
+        };
+
+        // Start with draft gallery minus deleted tombstones
+        const baseGallery: OriginalGalleryItem[] = (Array.isArray(baseCms.gallery) ? baseCms.gallery : []).filter(
+          (g) => !isDeleted(g)
+        );
+        const seenIds = new Set(baseGallery.map((g) => g.id));
+        const seenDriveIds = new Set(
+          baseGallery.map((g) => g.driveFileId).filter(Boolean) as string[]
+        );
+
+        // Merge Supabase gallery_media items so EVERY photo shown on /gallery is manageable & deletable here
+        const cloudAdditions: OriginalGalleryItem[] = sbRows
+          .filter((m) => {
+            if (seenDriveIds.has(m.drive_file_id)) return false;
+            if (seenIds.has(`sb-${m.id}`)) return false;
+            if (isDeleted({ id: `sb-${m.id}`, driveFileId: m.drive_file_id, src: m.preview_url })) {
+              return false;
+            }
+            return true;
+          })
+          .map((m, idx) => {
+            const cleanTitle = getDisplayGalleryTitle(m.title);
+            return {
+              id: `sb-${m.id}`,
+              src: m.preview_url,
+              title: cleanTitle,
+              caption: '',
+              category: m.category || 'Bridal Makeup',
+              alt: cleanTitle || m.category || 'Studio Look',
+              framing: 'top',
+              sortOrder: idx + 1,
+              mediaType: m.media_type === 'video' ? 'video' : 'image',
+              driveFileId: m.drive_file_id,
+            };
+          });
+
+        // Also ensure any non-deleted bundled gallery photo from fallbackCms appears if missing
+        const fallbackGallery = fallbackCmsRef.current?.gallery || [];
+        const missingBundled = fallbackGallery.filter((g) => {
+          if (seenIds.has(g.id)) return false;
+          if (g.driveFileId && seenDriveIds.has(g.driveFileId)) return false;
+          if (isDeleted(g)) return false;
+          return true;
+        });
+
+        const mergedDraft: StudioCMSData = {
+          ...baseCms,
+          deletedGalleryIds: deletedIds,
+          gallery: [...cloudAdditions, ...baseGallery, ...missingBundled],
+        };
+
+        setDraft(mergedDraft);
+        draftRef.current = mergedDraft;
+        if (mergedDraft.galleryCategories?.length > 0) {
           setUploadTargetCategory((prev) =>
-            ws.draft.galleryCategories.includes(prev) ? prev : ws.draft.galleryCategories[0]
+            mergedDraft.galleryCategories.includes(prev) ? prev : mergedDraft.galleryCategories[0]
           );
         }
-      } else if (fallbackCmsRef.current) {
-        setDraft(fallbackCmsRef.current);
-        draftRef.current = fallbackCmsRef.current;
       }
       setDirty(false);
       if (ws.adminProfile) setAdminProfile(ws.adminProfile);
@@ -2442,9 +2506,71 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     </div>
                   </div>
 
+                  {/* Category Filter Tabs for Easy Management */}
+                  <div className="rounded-2xl border border-[#D4AF37]/25 bg-[#141210] p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-xs font-semibold uppercase tracking-wider text-[#E6C86E]">
+                        Filter Gallery Photos ({draft.gallery.length} total)
+                      </p>
+                      <span className="text-[11px] text-[#FAF7F2]/55">
+                        Every photo shown on /gallery (Bundled, Drive &amp; Local) appears below
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {['All', ...draft.galleryCategories].map((cat) => {
+                        const count =
+                          cat === 'All'
+                            ? draft.gallery.length
+                            : draft.gallery.filter(
+                                (g) =>
+                                  g.category === cat || g.secondaryCategories?.includes(cat)
+                              ).length;
+                        const active = adminGalleryFilter === cat;
+                        return (
+                          <button
+                            key={cat}
+                            type="button"
+                            onClick={() => setAdminGalleryFilter(cat)}
+                            className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                              active
+                                ? 'btn-champagne font-semibold'
+                                : 'border border-[#D4AF37]/30 bg-[#0A0A0A] text-[#FAF7F2]/80 hover:border-[#D4AF37]'
+                            }`}
+                          >
+                            {cat} ({count})
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
                   {/* Gallery Items Grid */}
+                  {(() => {
+                    const visibleGallery =
+                      adminGalleryFilter === 'All'
+                        ? draft.gallery
+                        : draft.gallery.filter(
+                            (g) =>
+                              g.category === adminGalleryFilter ||
+                              g.secondaryCategories?.includes(adminGalleryFilter)
+                          );
+
+                    if (visibleGallery.length === 0) {
+                      return (
+                        <div className="rounded-2xl border border-dashed border-[#D4AF37]/30 bg-[#141210] p-10 text-center text-sm text-[#FAF7F2]/65">
+                          No photos in &ldquo;{adminGalleryFilter}&rdquo;. Use Upload from Phone / Camera or Google Drive Folders above to add photos.
+                        </div>
+                      );
+                    }
+
+                    return (
                   <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-                    {draft.gallery.map((item, idx) => (
+                    {visibleGallery.map((item) => {
+                      const fullIndex = draft.gallery.findIndex((g) => g.id === item.id);
+                      const isBundled = item.id.startsWith('gal-');
+                      const isCloud = item.id.startsWith('sb-') || item.id.startsWith('drv-');
+                      const displayLabel = item.title || item.category || 'Studio Photo';
+                      return (
                       <div
                         key={item.id}
                         className="rounded-2xl border border-[#D4AF37]/25 bg-[#141210] p-4 space-y-3"
@@ -2453,7 +2579,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           {item.mediaType === 'video' ? (
                             <iframe
                               src={item.src}
-                              title={item.title}
+                              title={displayLabel}
                               allow="autoplay"
                               className="aspect-[4/3] w-full border-0 bg-black"
                             />
@@ -2463,7 +2589,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 item.src,
                                 ORIGINAL_BRAND_ASSETS.artistWithBride
                               )}
-                              alt={item.title}
+                              alt={displayLabel}
                               referrerPolicy="no-referrer"
                               onError={(e) =>
                                 handleStudioImageError(
@@ -2476,15 +2602,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               className="aspect-[4/3] w-full object-cover object-top"
                             />
                           )}
+                          <span className="absolute left-2 top-2 rounded-md bg-black/75 px-2 py-0.5 text-[10px] font-semibold uppercase text-[#E6C86E]">
+                            {isBundled ? 'Bundled' : isCloud ? 'Drive / Cloud' : 'Local'}
+                          </span>
                           <div className="absolute right-2 top-2 flex gap-1">
                             <button
                               type="button"
                               title="Move Up"
-                              disabled={idx === 0}
+                              disabled={fullIndex <= 0}
                               onClick={() =>
                                 mutateDraft((p) => {
+                                  const idxInFull = p.gallery.findIndex((g) => g.id === item.id);
+                                  if (idxInFull <= 0) return p;
                                   const next = [...p.gallery];
-                                  [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
+                                  [next[idxInFull - 1], next[idxInFull]] = [
+                                    next[idxInFull],
+                                    next[idxInFull - 1],
+                                  ];
                                   return {
                                     ...p,
                                     gallery: next.map((g, i) => ({ ...g, sortOrder: i + 1 })),
@@ -2498,11 +2632,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             <button
                               type="button"
                               title="Move Down"
-                              disabled={idx === draft.gallery.length - 1}
+                              disabled={fullIndex < 0 || fullIndex >= draft.gallery.length - 1}
                               onClick={() =>
                                 mutateDraft((p) => {
+                                  const idxInFull = p.gallery.findIndex((g) => g.id === item.id);
+                                  if (idxInFull < 0 || idxInFull >= p.gallery.length - 1) return p;
                                   const next = [...p.gallery];
-                                  [next[idx + 1], next[idx]] = [next[idx], next[idx + 1]];
+                                  [next[idxInFull + 1], next[idxInFull]] = [
+                                    next[idxInFull],
+                                    next[idxInFull + 1],
+                                  ];
                                   return {
                                     ...p,
                                     gallery: next.map((g, i) => ({ ...g, sortOrder: i + 1 })),
@@ -2570,7 +2709,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             type="button"
                             onClick={() =>
                               setDriveModalContext({
-                                targetLabel: `Replace "${item.title}"`,
+                                targetLabel: `Replace "${displayLabel}"`,
                                 defaultCategory: item.category || 'Bridal Makeup',
                                 allowVideo: true,
                                 onSelect: (media) => {
@@ -2587,7 +2726,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                           : g
                                       ),
                                     }));
-                                    showSuccess(`Replaced "${item.title}" instantly. Tap "Publish & Update Website" to go live.`);
+                                    showSuccess(`Replaced "${displayLabel}" instantly. Tap "Publish & Update Website" to go live.`);
                                   },
                                 })
                               }
@@ -2616,12 +2755,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             type="button"
                             onClick={() =>
                               setConfirmDelete({
-                                label: `Delete gallery photo "${item.title}"?`,
+                                label: `Permanently delete gallery photo "${displayLabel}" from Admin, Supabase, and the public /gallery page?`,
                                 onConfirm: () => {
                                   const currentDraft = draftRef.current;
                                   if (!currentDraft) return;
+                                  const tombstones = new Set(currentDraft.deletedGalleryIds || []);
+                                  tombstones.add(item.id);
+                                  if (item.driveFileId) tombstones.add(item.driveFileId);
+                                  if (item.src && !item.src.startsWith('data:') && item.src.length < 500) {
+                                    tombstones.add(item.src);
+                                  }
+
                                   const nextDraft: StudioCMSData = {
                                     ...currentDraft,
+                                    deletedGalleryIds: Array.from(tombstones),
                                     gallery: currentDraft.gallery.filter((g) => g.id !== item.id),
                                   };
                                   // 1. Optimistic instant UI removal + immediate localStorage cache
@@ -2633,21 +2780,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                   } catch {
                                     // Ignore storage quota issues
                                   }
-                                  showSuccess(`Deleted "${item.title}" from gallery & syncing to Supabase...`);
+                                  showSuccess(`Deleted "${displayLabel}" from gallery & syncing permanently to Supabase...`);
 
-                                  // 2. Non-blocking Supabase persistence (no slow reload / no re-fetch loop)
+                                  // 2. Non-blocking Supabase persistence (table delete + published/draft tombstone sync)
                                   void (async () => {
                                     try {
-                                      if (item.driveFileId) {
-                                        await deleteSupabaseGalleryMediaByDriveId(item.driveFileId).catch(() => {});
-                                      }
+                                      await deleteSupabaseGalleryMediaItem({
+                                        id: item.id,
+                                        driveFileId: item.driveFileId,
+                                        previewUrl: item.src,
+                                      });
                                       if (token) {
                                         await publishAdminCms(token, nextDraft);
                                       }
                                       onMediaChangedRef.current?.();
-                                      showSuccess(`Deleted "${item.title}" permanently across all devices.`);
+                                      showSuccess(`Deleted "${displayLabel}" permanently across all devices & /gallery.`);
                                     } catch {
-                                      showSuccess(`Deleted "${item.title}" locally. Tap "Publish & Update Website" to sync cloud.`);
+                                      showSuccess(`Deleted "${displayLabel}" locally. Tap "Publish & Update Website" to sync cloud.`);
                                     }
                                   })();
                                 },
@@ -2666,7 +2815,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               item.src,
                               ORIGINAL_BRAND_ASSETS.artistWithBride
                             )}
-                            alt={item.title}
+                            alt={displayLabel}
                             referrerPolicy="no-referrer"
                             onError={(e) =>
                               handleStudioImageError(
@@ -2680,8 +2829,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           />
                         )}
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
+                    );
+                  })()}
                 </div>
               )}
 
