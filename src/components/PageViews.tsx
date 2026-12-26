@@ -291,6 +291,7 @@ export const HomePage: React.FC<PageProps> = ({ cms, onNavigate, onVerifyCertifi
           <GalleryShowcase
             items={gallery}
             categories={galleryCategories}
+            deletedIds={cms.deletedGalleryIds}
             limit={6}
             showFilters={false}
             onViewFullGallery={() => onNavigate('/gallery')}
@@ -874,7 +875,12 @@ export const GalleryPage: React.FC<PageProps> = ({ cms, onNavigate }) => {
 
       <section className="bg-[#0A0A0A] py-12 sm:py-16 lg:py-20 dark:bg-[#0A0A0A]">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <GalleryShowcase items={cms.gallery} categories={cms.galleryCategories} showFilters />
+          <GalleryShowcase
+            items={cms.gallery}
+            categories={cms.galleryCategories}
+            deletedIds={cms.deletedGalleryIds}
+            showFilters
+          />
 
           <div className="mt-14 rounded-3xl border border-[#D4AF37]/30 bg-[#11100E] p-8 text-center dark:bg-[#141210]">
             <h2 className="font-display text-3xl font-semibold text-[#FAF7F2] dark:text-[#FAF7F2]">
