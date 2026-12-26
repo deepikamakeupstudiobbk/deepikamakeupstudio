@@ -24,24 +24,187 @@ export const ADMIN_PIN_CACHE_KEY = 'ds_admin_pin_record_v1';
 export const ADMIN_SESSION_CACHE_KEY = 'ds_admin_pin_session_v1';
 export const ADMIN_PIN_LOCK_KEY = 'ds_admin_pin_lock_v1';
 
+// ---------------- LIGHTWEIGHT HELPERS: TIMEOUT, CACHE, DEDUPE, BASE64 GUARD ----------------
+
+const READ_TIMEOUT_MS = 12000;
+const WRITE_TIMEOUT_MS = 15000;
+const MEMORY_CACHE_TTL_MS = 15000;
+
+export interface CloudSyncResult {
+  ok: boolean;
+  error?: string;
+  status?: number;
+  skippedBase64Count?: number;
+}
+
+export function isDataUrl(value: unknown): boolean {
+  return typeof value === 'string' && value.trim().toLowerCase().startsWith('data:');
+}
+
+function formatSupabaseError(err: unknown, fallback: string): { message: string; status?: number } {
+  if (!err) return { message: fallback };
+  if (typeof err === 'string') return { message: err };
+  const obj = err as {
+    message?: string;
+    code?: string;
+    details?: string;
+    hint?: string;
+    status?: number;
+    statusCode?: number;
+  };
+  const status = typeof obj.status === 'number' ? obj.status : typeof obj.statusCode === 'number' ? obj.statusCode : undefined;
+  const parts: string[] = [];
+  if (obj.message) parts.push(obj.message);
+  if (obj.code) parts.push(`code: ${obj.code}`);
+  if (status) parts.push(`HTTP ${status}`);
+  if (obj.details && obj.details !== obj.message) parts.push(obj.details);
+  if (obj.hint) parts.push(`hint: ${obj.hint}`);
+  return {
+    message: parts.length > 0 ? parts.join(' | ') : fallback,
+    status,
+  };
+}
+
+async function runWithTimeout<T>(
+  operation: (signal: AbortSignal) => PromiseLike<T>,
+  timeoutMs: number,
+  label: string
+): Promise<T> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      Promise.resolve().then(() => operation(controller.signal)),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          controller.abort();
+          reject(new Error(`${label} timed out after ${Math.round(timeoutMs / 1000)}s.`));
+        }, timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/**
+ * Strips heavy base64 data URIs before writing CMS JSON into Supabase so table rows
+ * stay small and fast. Lightweight URLs (Google Drive, https, /assets/...) are kept.
+ */
+function stripHeavyBase64ForCloud<T>(input: T): { cleaned: T; skippedBase64Count: number } {
+  let skippedBase64Count = 0;
+
+  const sanitize = (value: unknown, keyName?: string): unknown => {
+    if (isDataUrl(value)) {
+      skippedBase64Count += 1;
+      return '';
+    }
+    if (Array.isArray(value)) {
+      if (keyName === 'gallery') {
+        const kept: unknown[] = [];
+        for (const item of value) {
+          if (item && typeof item === 'object' && isDataUrl((item as { src?: unknown }).src)) {
+            skippedBase64Count += 1;
+            continue;
+          }
+          kept.push(sanitize(item));
+        }
+        return kept;
+      }
+      return value.map((item) => sanitize(item));
+    }
+    if (value && typeof value === 'object') {
+      const out: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+        out[k] = sanitize(v, k);
+      }
+      return out;
+    }
+    return value;
+  };
+
+  return {
+    cleaned: sanitize(input) as T,
+    skippedBase64Count,
+  };
+}
+
+let galleryMemoryCache: { data: SupabaseGalleryMediaRecord[]; fetchedAt: number } | null = null;
+let inFlightGalleryRequest: Promise<SupabaseGalleryMediaRecord[]> | null = null;
+
+const snapshotMemoryCache = new Map<string, { data: unknown; fetchedAt: number }>();
+const inFlightSnapshotRequests = new Map<string, Promise<unknown>>();
+let inFlightCmsPairRequest: Promise<{ draft: unknown | null; published: unknown | null }> | null =
+  null;
+
+export function invalidateSupabaseGalleryCache(): void {
+  galleryMemoryCache = null;
+}
+
+export function invalidateSupabaseSnapshotCache(driveFileId?: string): void {
+  if (driveFileId) {
+    snapshotMemoryCache.delete(driveFileId);
+  } else {
+    snapshotMemoryCache.clear();
+  }
+}
+
 // ---------------- GALLERY MEDIA (Supabase: gallery_media) ----------------
 
-export async function fetchSupabaseGalleryMedia(): Promise<SupabaseGalleryMediaRecord[]> {
-  const { data, error } = await supabase
-    .from('gallery_media')
-    .select('id, drive_file_id, preview_url, category, title, media_type, folder_name, created_at')
-    .order('created_at', { ascending: false });
+export async function fetchSupabaseGalleryMedia(options?: {
+  force?: boolean;
+}): Promise<SupabaseGalleryMediaRecord[]> {
+  const force = Boolean(options?.force);
 
-  if (error) {
-    throw new Error(error.message);
+  if (
+    !force &&
+    galleryMemoryCache &&
+    Date.now() - galleryMemoryCache.fetchedAt < MEMORY_CACHE_TTL_MS
+  ) {
+    return galleryMemoryCache.data;
   }
-  return ((data || []) as SupabaseGalleryMediaRecord[]).filter(
-    (row) =>
-      row.drive_file_id !== CMS_PUBLISHED_DRIVE_ID &&
-      row.drive_file_id !== CMS_DRAFT_DRIVE_ID &&
-      row.drive_file_id !== ADMIN_PIN_DRIVE_ID &&
-      row.category !== CMS_SYSTEM_CATEGORY
-  );
+
+  if (!force && inFlightGalleryRequest) {
+    return inFlightGalleryRequest;
+  }
+
+  const request = runWithTimeout(
+    (signal) =>
+      supabase
+        .from('gallery_media')
+        .select('id, drive_file_id, preview_url, category, title, media_type, created_at')
+        .neq('category', CMS_SYSTEM_CATEGORY)
+        .not('preview_url', 'like', 'data:%')
+        .order('created_at', { ascending: false })
+        .abortSignal(signal),
+    READ_TIMEOUT_MS,
+    'Loading gallery_media'
+  )
+    .then(({ data, error }) => {
+      if (error) {
+        const formatted = formatSupabaseError(error, 'Failed to fetch gallery_media.');
+        console.error('[Supabase gallery_media fetch error]', formatted.message, error);
+        throw new Error(formatted.message);
+      }
+      const cleaned = ((data || []) as SupabaseGalleryMediaRecord[]).filter(
+        (row) =>
+          row.drive_file_id !== CMS_PUBLISHED_DRIVE_ID &&
+          row.drive_file_id !== CMS_DRAFT_DRIVE_ID &&
+          row.drive_file_id !== ADMIN_PIN_DRIVE_ID &&
+          row.category !== CMS_SYSTEM_CATEGORY &&
+          !isDataUrl(row.preview_url)
+      );
+      galleryMemoryCache = { data: cleaned, fetchedAt: Date.now() };
+      return cleaned;
+    })
+    .finally(() => {
+      if (inFlightGalleryRequest === request) {
+        inFlightGalleryRequest = null;
+      }
+    });
+
+  inFlightGalleryRequest = request;
+  return request;
 }
 
 export async function saveSupabaseGalleryMedia(payload: {
@@ -52,61 +215,116 @@ export async function saveSupabaseGalleryMedia(payload: {
   media_type: 'image' | 'video';
   folder_name?: string | null;
 }): Promise<SupabaseGalleryMediaRecord> {
-  // Check if record with this drive_file_id already exists to avoid duplicate clutter
-  const { data: existing } = await supabase
-    .from('gallery_media')
-    .select('id')
-    .eq('drive_file_id', payload.drive_file_id)
-    .maybeSingle();
+  const isSystemCmsRow = payload.category === CMS_SYSTEM_CATEGORY;
+
+  if (!isSystemCmsRow && isDataUrl(payload.preview_url)) {
+    throw new Error(
+      'Base64 images are not saved to Supabase gallery_media to keep loading fast. Use Google Drive for cloud-synced images.'
+    );
+  }
+
+  const returnCols = isSystemCmsRow
+    ? 'id, drive_file_id, preview_url, category, title, media_type, created_at'
+    : 'id, drive_file_id, preview_url, category, title, media_type, folder_name, created_at';
+
+  const { data: existing, error: lookupError } = await runWithTimeout(
+    (signal) =>
+      supabase
+        .from('gallery_media')
+        .select('id')
+        .eq('drive_file_id', payload.drive_file_id)
+        .abortSignal(signal)
+        .maybeSingle(),
+    WRITE_TIMEOUT_MS,
+    'Checking existing Supabase record'
+  );
+
+  if (lookupError) {
+    const formatted = formatSupabaseError(lookupError, 'Failed to query existing record.');
+    console.error('[Supabase lookup error]', formatted.message, lookupError);
+    throw new Error(formatted.message);
+  }
 
   if (existing?.id) {
-    const { data, error } = await supabase
-      .from('gallery_media')
-      .update({
-        preview_url: payload.preview_url,
-        category: payload.category,
-        title: payload.title,
-        media_type: payload.media_type,
-        folder_name: payload.folder_name || null,
-      })
-      .eq('id', existing.id)
-      .select()
-      .single();
+    const { data, error } = await runWithTimeout(
+      (signal) =>
+        supabase
+          .from('gallery_media')
+          .update({
+            preview_url: payload.preview_url,
+            category: payload.category,
+            title: payload.title,
+            media_type: payload.media_type,
+            folder_name: payload.folder_name || null,
+          })
+          .eq('id', existing.id)
+          .select(returnCols)
+          .abortSignal(signal)
+          .single(),
+      WRITE_TIMEOUT_MS,
+      'Updating Supabase record'
+    );
 
-    if (error) throw new Error(error.message);
-    return data as SupabaseGalleryMediaRecord;
+    if (error) {
+      const formatted = formatSupabaseError(error, 'Failed to update Supabase record.');
+      console.error('[Supabase update error]', formatted.message, error);
+      throw new Error(formatted.message);
+    }
+    if (!isSystemCmsRow) invalidateSupabaseGalleryCache();
+    return data as unknown as SupabaseGalleryMediaRecord;
   }
 
-  const { data, error } = await supabase
-    .from('gallery_media')
-    .insert({
-      drive_file_id: payload.drive_file_id,
-      preview_url: payload.preview_url,
-      category: payload.category,
-      title: payload.title,
-      media_type: payload.media_type,
-      folder_name: payload.folder_name || null,
-    })
-    .select()
-    .single();
+  const { data, error } = await runWithTimeout(
+    (signal) =>
+      supabase
+        .from('gallery_media')
+        .insert({
+          drive_file_id: payload.drive_file_id,
+          preview_url: payload.preview_url,
+          category: payload.category,
+          title: payload.title,
+          media_type: payload.media_type,
+          folder_name: payload.folder_name || null,
+        })
+        .select(returnCols)
+        .abortSignal(signal)
+        .single(),
+    WRITE_TIMEOUT_MS,
+    'Inserting Supabase record'
+  );
 
   if (error) {
-    throw new Error(error.message);
+    const formatted = formatSupabaseError(error, 'Failed to insert Supabase record.');
+    console.error('[Supabase insert error]', formatted.message, error);
+    throw new Error(formatted.message);
   }
-  return data as SupabaseGalleryMediaRecord;
+  if (!isSystemCmsRow) invalidateSupabaseGalleryCache();
+  return data as unknown as SupabaseGalleryMediaRecord;
 }
 
 export async function deleteSupabaseGalleryMediaByDriveId(driveFileId: string): Promise<void> {
-  const { error } = await supabase
-    .from('gallery_media')
-    .delete()
-    .eq('drive_file_id', driveFileId);
-  if (error) throw new Error(error.message);
+  const { error } = await runWithTimeout(
+    (signal) =>
+      supabase
+        .from('gallery_media')
+        .delete()
+        .eq('drive_file_id', driveFileId)
+        .abortSignal(signal),
+    WRITE_TIMEOUT_MS,
+    'Deleting gallery_media by drive_file_id'
+  );
+  if (error) throw new Error(formatSupabaseError(error, 'Delete failed.').message);
+  invalidateSupabaseGalleryCache();
 }
 
 export async function deleteSupabaseGalleryMediaById(id: string): Promise<void> {
-  const { error } = await supabase.from('gallery_media').delete().eq('id', id);
-  if (error) throw new Error(error.message);
+  const { error } = await runWithTimeout(
+    (signal) => supabase.from('gallery_media').delete().eq('id', id).abortSignal(signal),
+    WRITE_TIMEOUT_MS,
+    'Deleting gallery_media by id'
+  );
+  if (error) throw new Error(formatSupabaseError(error, 'Delete failed.').message);
+  invalidateSupabaseGalleryCache();
 }
 
 /**
@@ -127,19 +345,27 @@ export async function deleteSupabaseGalleryMediaItem(target: {
       tasks.push(deleteSupabaseGalleryMediaById(rawRowId).catch(() => {}));
     }
   }
-  if (target.previewUrl && !target.previewUrl.startsWith('data:') && target.previewUrl.length < 500) {
+  if (target.previewUrl && !isDataUrl(target.previewUrl) && target.previewUrl.length < 500) {
     tasks.push(
-      Promise.resolve(
-        supabase.from('gallery_media').delete().eq('preview_url', target.previewUrl)
+      runWithTimeout(
+        (signal) =>
+          supabase
+            .from('gallery_media')
+            .delete()
+            .eq('preview_url', target.previewUrl)
+            .abortSignal(signal),
+        WRITE_TIMEOUT_MS,
+        'Deleting gallery_media by preview_url'
       ).catch(() => {})
     );
   }
   await Promise.allSettled(tasks);
+  invalidateSupabaseGalleryCache();
 }
 
 // ---------------- FULL CMS SNAPSHOT SYNC (Supabase + localStorage cache) ----------------
 
-function readCmsFromLocalStorage<T>(key: string): T | null {
+export function readCmsFromLocalStorage<T>(key: string): T | null {
   try {
     const raw = localStorage.getItem(key);
     if (!raw) return null;
@@ -158,36 +384,182 @@ function writeCmsToLocalStorage<T>(key: string, value: T): void {
   }
 }
 
-async function fetchCmsSnapshotRow<T>(driveFileId: string, cacheKey: string): Promise<T | null> {
-  try {
-    const { data, error } = await supabase
-      .from('gallery_media')
-      .select('folder_name')
-      .eq('drive_file_id', driveFileId)
-      .maybeSingle();
+async function fetchCmsSnapshotRow<T>(
+  driveFileId: string,
+  cacheKey: string,
+  options?: { force?: boolean }
+): Promise<T | null> {
+  const force = Boolean(options?.force);
 
-    if (!error && data?.folder_name) {
-      const parsed = JSON.parse(String(data.folder_name)) as T;
-      if (parsed && typeof parsed === 'object') {
-        writeCmsToLocalStorage(cacheKey, parsed);
-        return parsed;
-      }
+  if (!force) {
+    const cached = snapshotMemoryCache.get(driveFileId);
+    if (cached && Date.now() - cached.fetchedAt < MEMORY_CACHE_TTL_MS) {
+      return (cached.data as T) || null;
     }
-  } catch {
-    // Fall back to localStorage cache
+    const existingInFlight = inFlightSnapshotRequests.get(driveFileId);
+    if (existingInFlight) {
+      return (await existingInFlight) as T | null;
+    }
   }
-  return readCmsFromLocalStorage<T>(cacheKey);
+
+  const request = (async (): Promise<T | null> => {
+    try {
+      const { data, error } = await runWithTimeout(
+        (signal) =>
+          supabase
+            .from('gallery_media')
+            .select('folder_name')
+            .eq('drive_file_id', driveFileId)
+            .abortSignal(signal)
+            .maybeSingle(),
+        READ_TIMEOUT_MS,
+        `Fetching snapshot ${driveFileId}`
+      );
+
+      if (error) {
+        console.error(
+          '[Supabase snapshot fetch error]',
+          driveFileId,
+          formatSupabaseError(error, 'Query failed').message
+        );
+      } else if (data?.folder_name) {
+        const parsed = JSON.parse(String(data.folder_name)) as T;
+        if (parsed && typeof parsed === 'object') {
+          writeCmsToLocalStorage(cacheKey, parsed);
+          snapshotMemoryCache.set(driveFileId, { data: parsed, fetchedAt: Date.now() });
+          return parsed;
+        }
+      }
+    } catch (err) {
+      console.error(
+        '[Supabase snapshot fetch exception]',
+        driveFileId,
+        formatSupabaseError(err, 'Timeout or network error').message
+      );
+    }
+    return readCmsFromLocalStorage<T>(cacheKey);
+  })().finally(() => {
+    if (inFlightSnapshotRequests.get(driveFileId) === request) {
+      inFlightSnapshotRequests.delete(driveFileId);
+    }
+  });
+
+  inFlightSnapshotRequests.set(driveFileId, request);
+  return request;
+}
+
+/**
+ * Fetches both draft & published CMS snapshots in ONE single Supabase request
+ * (eliminates duplicate gallery_media queries on Admin mount).
+ */
+export async function fetchBothCmsSnapshotsFromSupabase<T extends object>(options?: {
+  force?: boolean;
+}): Promise<{ draft: T | null; published: T | null }> {
+  const force = Boolean(options?.force);
+
+  if (!force) {
+    const draftCached = snapshotMemoryCache.get(CMS_DRAFT_DRIVE_ID);
+    const pubCached = snapshotMemoryCache.get(CMS_PUBLISHED_DRIVE_ID);
+    const now = Date.now();
+    if (
+      draftCached &&
+      pubCached &&
+      now - draftCached.fetchedAt < MEMORY_CACHE_TTL_MS &&
+      now - pubCached.fetchedAt < MEMORY_CACHE_TTL_MS
+    ) {
+      return {
+        draft: (draftCached.data as T) || null,
+        published: (pubCached.data as T) || null,
+      };
+    }
+    if (inFlightCmsPairRequest) {
+      return (await inFlightCmsPairRequest) as { draft: T | null; published: T | null };
+    }
+  }
+
+  const request = (async (): Promise<{ draft: T | null; published: T | null }> => {
+    let draft: T | null = null;
+    let published: T | null = null;
+    try {
+      const { data, error } = await runWithTimeout(
+        (signal) =>
+          supabase
+            .from('gallery_media')
+            .select('drive_file_id, folder_name')
+            .in('drive_file_id', [CMS_DRAFT_DRIVE_ID, CMS_PUBLISHED_DRIVE_ID])
+            .abortSignal(signal),
+        READ_TIMEOUT_MS,
+        'Fetching CMS snapshots'
+      );
+
+      if (error) {
+        console.error(
+          '[Supabase CMS pair fetch error]',
+          formatSupabaseError(error, 'Query failed').message
+        );
+      } else if (Array.isArray(data)) {
+        const now = Date.now();
+        for (const row of data) {
+          if (!row?.folder_name) continue;
+          try {
+            const parsed = JSON.parse(String(row.folder_name)) as T;
+            if (!parsed || typeof parsed !== 'object') continue;
+            if (row.drive_file_id === CMS_DRAFT_DRIVE_ID) {
+              draft = parsed;
+              writeCmsToLocalStorage(CMS_DRAFT_CACHE_KEY, parsed);
+              snapshotMemoryCache.set(CMS_DRAFT_DRIVE_ID, { data: parsed, fetchedAt: now });
+            } else if (row.drive_file_id === CMS_PUBLISHED_DRIVE_ID) {
+              published = parsed;
+              writeCmsToLocalStorage(CMS_PUBLISHED_CACHE_KEY, parsed);
+              snapshotMemoryCache.set(CMS_PUBLISHED_DRIVE_ID, { data: parsed, fetchedAt: now });
+            }
+          } catch {
+            // Skip malformed JSON row
+          }
+        }
+      }
+    } catch (err) {
+      console.error(
+        '[Supabase CMS pair fetch exception]',
+        formatSupabaseError(err, 'Timeout or network error').message
+      );
+    }
+
+    return {
+      draft: draft || readCmsFromLocalStorage<T>(CMS_DRAFT_CACHE_KEY),
+      published: published || readCmsFromLocalStorage<T>(CMS_PUBLISHED_CACHE_KEY),
+    };
+  })().finally(() => {
+    if (inFlightCmsPairRequest === request) {
+      inFlightCmsPairRequest = null;
+    }
+  });
+
+  inFlightCmsPairRequest = request;
+  return request;
 }
 
 async function saveCmsSnapshotRow<T>(
   driveFileId: string,
   title: string,
   cacheKey: string,
-  payload: T
-): Promise<boolean> {
+  payload: T,
+  options?: { stripBase64?: boolean }
+): Promise<CloudSyncResult> {
+  // Always keep full payload in localStorage for instant offline/local display
   writeCmsToLocalStorage(cacheKey, payload);
+
+  const shouldStrip = options?.stripBase64 !== false && driveFileId !== ADMIN_PIN_DRIVE_ID;
+  const { cleaned, skippedBase64Count } = shouldStrip
+    ? stripHeavyBase64ForCloud(payload)
+    : { cleaned: payload, skippedBase64Count: 0 };
+
   try {
-    const serialized = JSON.stringify(payload);
+    const serialized = JSON.stringify(cleaned);
+    const payloadKb = Math.round((serialized.length / 1024) * 10) / 10;
+    if (payloadKb > 950) {
+      console.warn(`[Supabase CMS Snapshot] Large payload warning (${payloadKb} KB) for ${driveFileId}`);
+    }
     await saveSupabaseGalleryMedia({
       drive_file_id: driveFileId,
       preview_url: `cms://${driveFileId}`,
@@ -196,37 +568,62 @@ async function saveCmsSnapshotRow<T>(
       media_type: 'image',
       folder_name: serialized,
     });
-    return true;
-  } catch {
-    return false;
+    snapshotMemoryCache.set(driveFileId, { data: cleaned, fetchedAt: Date.now() });
+    return { ok: true, skippedBase64Count };
+  } catch (err) {
+    const formatted = formatSupabaseError(err, 'Unknown Supabase error');
+    console.error(`[Supabase CMS Save Failed: ${driveFileId}]`, formatted.message, err);
+    return {
+      ok: false,
+      error: formatted.message,
+      status: formatted.status,
+      skippedBase64Count,
+    };
   }
 }
 
-export async function fetchPublishedCmsFromSupabase<T extends object>(): Promise<T | null> {
-  return fetchCmsSnapshotRow<T>(CMS_PUBLISHED_DRIVE_ID, CMS_PUBLISHED_CACHE_KEY);
+export async function fetchPublishedCmsFromSupabase<T extends object>(options?: {
+  force?: boolean;
+}): Promise<T | null> {
+  return fetchCmsSnapshotRow<T>(CMS_PUBLISHED_DRIVE_ID, CMS_PUBLISHED_CACHE_KEY, options);
 }
 
-export async function fetchDraftCmsFromSupabase<T extends object>(): Promise<T | null> {
-  const draft = await fetchCmsSnapshotRow<T>(CMS_DRAFT_DRIVE_ID, CMS_DRAFT_CACHE_KEY);
+export async function fetchDraftCmsFromSupabase<T extends object>(options?: {
+  force?: boolean;
+}): Promise<T | null> {
+  const draft = await fetchCmsSnapshotRow<T>(CMS_DRAFT_DRIVE_ID, CMS_DRAFT_CACHE_KEY, options);
   if (draft) return draft;
-  return fetchPublishedCmsFromSupabase<T>();
+  return fetchPublishedCmsFromSupabase<T>(options);
 }
 
 export async function saveDraftCmsToSupabase<T extends { version?: number; updatedAt?: string }>(
   cms: T
-): Promise<{ draft: T; syncedToCloud: boolean }> {
+): Promise<{
+  draft: T;
+  syncedToCloud: boolean;
+  syncError?: string;
+  syncStatus?: number;
+  skippedBase64Count?: number;
+}> {
   const nextDraft: T = {
     ...cms,
     version: (cms.version || 1) + 1,
     updatedAt: new Date().toISOString(),
   };
-  const syncedToCloud = await saveCmsSnapshotRow(
+  const sync = await saveCmsSnapshotRow(
     CMS_DRAFT_DRIVE_ID,
     'Draft Studio CMS',
     CMS_DRAFT_CACHE_KEY,
-    nextDraft
+    nextDraft,
+    { stripBase64: true }
   );
-  return { draft: nextDraft, syncedToCloud };
+  return {
+    draft: nextDraft,
+    syncedToCloud: sync.ok,
+    syncError: sync.error,
+    syncStatus: sync.status,
+    skippedBase64Count: sync.skippedBase64Count,
+  };
 }
 
 export async function publishCmsToSupabase<
@@ -245,7 +642,16 @@ export async function publishCmsToSupabase<
       mediaType?: 'image' | 'video';
     }>;
   },
->(cms: T): Promise<{ draft: T; published: T; syncedToCloud: boolean }> {
+>(
+  cms: T
+): Promise<{
+  draft: T;
+  published: T;
+  syncedToCloud: boolean;
+  syncError?: string;
+  syncStatus?: number;
+  skippedBase64Count?: number;
+}> {
   const now = new Date().toISOString();
   const dedupedDeleted = Array.isArray(cms.deletedGalleryIds)
     ? Array.from(new Set(cms.deletedGalleryIds.filter((v) => typeof v === 'string' && v.trim())))
@@ -256,7 +662,7 @@ export async function publishCmsToSupabase<
     ? cms.gallery.filter((item) => {
         if (item.id && deletedSet.has(item.id)) return false;
         if (item.driveFileId && deletedSet.has(item.driveFileId)) return false;
-        if (item.src && !item.src.startsWith('data:') && deletedSet.has(item.src)) return false;
+        if (item.src && !isDataUrl(item.src) && deletedSet.has(item.src)) return false;
         return true;
       })
     : cms.gallery;
@@ -271,40 +677,64 @@ export async function publishCmsToSupabase<
   };
 
   if (nextCms.team) {
-    writeCmsToLocalStorage(TEAM_OVERRIDE_CACHE_KEY, nextCms.team);
+    const { cleaned: cleanTeam } = stripHeavyBase64ForCloud(nextCms.team);
+    writeCmsToLocalStorage(TEAM_OVERRIDE_CACHE_KEY, cleanTeam);
   }
 
-  const [pubOk, draftOk] = await Promise.all([
+  const [pubRes, draftRes] = await Promise.all([
     saveCmsSnapshotRow(
       CMS_PUBLISHED_DRIVE_ID,
       'Published Studio CMS',
       CMS_PUBLISHED_CACHE_KEY,
-      nextCms
+      nextCms,
+      { stripBase64: true }
     ),
-    saveCmsSnapshotRow(CMS_DRAFT_DRIVE_ID, 'Draft Studio CMS', CMS_DRAFT_CACHE_KEY, nextCms),
+    saveCmsSnapshotRow(CMS_DRAFT_DRIVE_ID, 'Draft Studio CMS', CMS_DRAFT_CACHE_KEY, nextCms, {
+      stripBase64: true,
+    }),
   ]);
 
-  // Ensure Drive/local-backed non-deleted gallery items are synced cleanly as gallery_media rows
+  // Only sync lightweight non-base64 gallery items (e.g., Google Drive / public URLs) to gallery_media
   if (Array.isArray(nextCms.gallery)) {
-    const driveItems = nextCms.gallery.filter((item) => item.driveFileId && item.src).slice(0, 50);
-    await Promise.allSettled(
-      driveItems.map((item) =>
-        saveSupabaseGalleryMedia({
-          drive_file_id: item.driveFileId as string,
-          preview_url: item.src,
-          category: item.category || 'Bridal Makeup',
-          title: item.title || '',
-          media_type: item.mediaType === 'video' ? 'video' : 'image',
-          folder_name: item.category || 'Gallery',
-        })
-      )
-    );
+    const cloudItems = nextCms.gallery
+      .filter((item) => item.driveFileId && item.src && !isDataUrl(item.src))
+      .slice(0, 50);
+    if (cloudItems.length > 0) {
+      await Promise.allSettled(
+        cloudItems.map((item) =>
+          saveSupabaseGalleryMedia({
+            drive_file_id: item.driveFileId as string,
+            preview_url: item.src,
+            category: item.category || 'Bridal Makeup',
+            title: item.title || '',
+            media_type: item.mediaType === 'video' ? 'video' : 'image',
+            folder_name: item.category || 'Gallery',
+          })
+        )
+      );
+    }
   }
+
+  invalidateSupabaseGalleryCache();
+  const syncedToCloud = pubRes.ok || draftRes.ok;
+  const syncError = syncedToCloud
+    ? pubRes.ok
+      ? undefined
+      : pubRes.error
+    : pubRes.error || draftRes.error;
+  const syncStatus = pubRes.status ?? draftRes.status;
+  const skippedBase64Count = Math.max(
+    pubRes.skippedBase64Count || 0,
+    draftRes.skippedBase64Count || 0
+  );
 
   return {
     draft: nextCms,
     published: nextCms,
-    syncedToCloud: pubOk || draftOk,
+    syncedToCloud,
+    syncError,
+    syncStatus,
+    skippedBase64Count,
   };
 }
 
@@ -677,12 +1107,14 @@ export async function fetchAdminPinRecord(): Promise<AdminPinRecord | null> {
 }
 
 export async function saveAdminPinRecord(record: AdminPinRecord): Promise<boolean> {
-  return saveCmsSnapshotRow<AdminPinRecord>(
+  const res = await saveCmsSnapshotRow<AdminPinRecord>(
     ADMIN_PIN_DRIVE_ID,
     'Admin PIN Hash Record',
     ADMIN_PIN_CACHE_KEY,
-    record
+    record,
+    { stripBase64: false }
   );
+  return res.ok;
 }
 
 export async function ensureAdminPinRecord(): Promise<AdminPinRecord> {
