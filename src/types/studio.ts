@@ -252,6 +252,7 @@ export interface StudioCMSData {
   content: WebsiteContentCMS;
   galleryCategories: string[];
   gallery: OriginalGalleryItem[];
+  deletedGalleryIds?: string[];
   transformations: TransformationPair[];
   services: VerifiedServiceItem[];
   certificates: StudioCertificate[];
