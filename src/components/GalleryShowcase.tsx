@@ -8,6 +8,7 @@ import { GalleryCategory, OriginalGalleryItem } from '../types/studio';
 interface GalleryShowcaseProps {
   items: OriginalGalleryItem[];
   categories: string[];
+  deletedIds?: string[];
   initialCategory?: GalleryCategory;
   limit?: number;
   showFilters?: boolean;
@@ -17,6 +18,7 @@ interface GalleryShowcaseProps {
 export const GalleryShowcase: React.FC<GalleryShowcaseProps> = ({
   items,
   categories,
+  deletedIds,
   initialCategory = 'All',
   limit,
   showFilters = true,
@@ -26,10 +28,18 @@ export const GalleryShowcase: React.FC<GalleryShowcaseProps> = ({
   const [selectedCategory, setSelectedCategory] = useState<GalleryCategory>(initialCategory);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
-  const sortedItems = useMemo(
-    () => [...items].sort((a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999)),
-    [items]
-  );
+  const sortedItems = useMemo(() => {
+    const blocked = new Set((deletedIds || []).filter(Boolean));
+    const visible = blocked.size
+      ? items.filter((item) => {
+          if (blocked.has(item.id)) return false;
+          if (item.driveFileId && blocked.has(item.driveFileId)) return false;
+          if (item.src && !item.src.startsWith('data:') && blocked.has(item.src)) return false;
+          return true;
+        })
+      : items;
+    return [...visible].sort((a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999));
+  }, [items, deletedIds]);
 
   const filteredItems = useMemo(() => {
     const base =
