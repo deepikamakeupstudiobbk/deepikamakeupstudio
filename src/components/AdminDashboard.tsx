@@ -49,7 +49,6 @@ import {
   extractDriveFileId,
   getStoredDriveToken,
   signInWithGoogleDrive,
-  uploadFileToDrive,
 } from '../lib/googleDrive';
 import {
   CMS_DRAFT_CACHE_KEY,
@@ -91,6 +90,7 @@ import {
   StudioCertificate,
   StudioCMSData,
   StudioTeamCMS,
+  TransformationPair,
   VerifiedServiceItem,
 } from '../types/studio';
 import { AcademyAdminTab } from './AcademyAdminTab';
@@ -98,8 +98,49 @@ import { CertificateGeneratorTab } from './CertificateGeneratorTab';
 import {
   GoogleDriveMediaModal,
   SelectedDriveMediaResult,
+  SelectedDrivePairResult,
 } from './GoogleDriveMediaModal';
 import { OurTeamAdminTab } from './OurTeamAdminTab';
+
+// Client-side HTML5 Canvas compressor for local Phone / Camera uploads (no Google Drive login required)
+async function compressImageFileToDataUrl(
+  file: File,
+  maxDim = 1280,
+  quality = 0.8
+): Promise<string> {
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error(`Unable to read image file "${file.name}".`));
+      el.src = objectUrl;
+    });
+
+    const naturalW = img.naturalWidth || img.width;
+    const naturalH = img.naturalHeight || img.height;
+    const scale = Math.min(1, maxDim / Math.max(naturalW, naturalH, 1));
+    const targetW = Math.max(1, Math.round(naturalW * scale));
+    const targetH = Math.max(1, Math.round(naturalH * scale));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = targetW;
+    canvas.height = targetH;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('Browser canvas context is unavailable for image compression.');
+    }
+    ctx.drawImage(img, 0, 0, targetW, targetH);
+
+    const webp = canvas.toDataURL('image/webp', quality);
+    if (webp && webp.startsWith('data:image/webp')) {
+      return webp;
+    }
+    return canvas.toDataURL('image/jpeg', quality);
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
 
 type AdminTab =
   | 'overview'
@@ -241,6 +282,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     defaultCategory: string;
     allowVideo?: boolean;
     onSelect: (media: SelectedDriveMediaResult) => void;
+    onSelectPair?: (pair: SelectedDrivePairResult) => void;
   } | null>(null);
 
   // ---------------- TAB-SPECIFIC FORM STATE ----------------
@@ -250,6 +292,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [driveUrlInput, setDriveUrlInput] = useState('');
   const [driveTitleInput, setDriveTitleInput] = useState('');
   const [driveMediaType, setDriveMediaType] = useState<'image' | 'video'>('image');
+
+  // Dedicated Before & After 2-Slot Pair Uploader state
+  const [baBeforeSrc, setBaBeforeSrc] = useState('');
+  const [baBeforeDriveId, setBaBeforeDriveId] = useState('');
+  const [baAfterSrc, setBaAfterSrc] = useState('');
+  const [baAfterDriveId, setBaAfterDriveId] = useState('');
+  const [baTitle, setBaTitle] = useState('');
+  const [baLookType, setBaLookType] = useState('HD Bridal Transformation');
+  const [baBusySlot, setBaBusySlot] = useState<'none' | 'before' | 'after' | 'save'>('none');
 
   // Certificate upload staging
   const [certName, setCertName] = useState('');
@@ -636,69 +687,183 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   };
 
+  // 100% Local Phone / Camera Upload — NEVER opens Google Drive modal or requires Drive OAuth
   const handleMultiGalleryUpload = async (files: FileList | null) => {
-    if (!token || !files || files.length === 0) return;
+    if (!files || files.length === 0) return;
     setSavingAction('upload');
     const addedItems: OriginalGalleryItem[] = [];
     const chosenCategory = uploadTargetCategory || 'Bridal Makeup';
     try {
-      // Always upload directly to Studio Google Drive from mobile/desktop (zero 405 errors on Cloudflare Pages)
-      if (!getStoredDriveToken()) {
-        await signInWithGoogleDrive(false);
-      }
       const baseSort = draft?.gallery.length || 0;
       for (let i = 0; i < files.length; i++) {
         const f = files[i];
-        const uploadedDrive = await uploadFileToDrive(f);
-        const mediaType: 'image' | 'video' =
-          uploadedDrive.mediaType === 'video' || f.type.startsWith('video/') ? 'video' : 'image';
-        const directUrl = buildDrivePreviewUrl(uploadedDrive.id, mediaType);
+        if (!f.type.startsWith('image/')) continue;
+        const compressedDataUrl = await compressImageFileToDataUrl(f, 1280, 0.8);
+        const localId = `local-${Date.now()}-${i}`;
         const cleanTitle = getDisplayGalleryTitle(
           f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim()
         );
 
         try {
           await saveSupabaseGalleryMedia({
-            drive_file_id: uploadedDrive.id,
-            preview_url: directUrl,
+            drive_file_id: localId,
+            preview_url: compressedDataUrl,
             category: chosenCategory,
             title: cleanTitle,
-            media_type: mediaType,
-            folder_name: chosenCategory,
+            media_type: 'image',
+            folder_name: 'Phone / Camera Upload',
           });
         } catch {
-          // Will also be synced when Publish is tapped
+          // Persisted inside CMS draft/localStorage cache and synced on Publish
         }
 
         addedItems.push({
-          id: `drv-${Date.now()}-${i}`,
-          src: directUrl,
+          id: localId,
+          src: compressedDataUrl,
           title: cleanTitle,
           caption: '',
           category: chosenCategory,
           alt: cleanTitle || chosenCategory,
           framing: 'top',
           sortOrder: baseSort + i + 1,
-          mediaType,
-          driveFileId: uploadedDrive.id,
+          mediaType: 'image',
+          driveFileId: localId,
         });
       }
+
+      if (addedItems.length === 0) {
+        showError('Please choose image files (JPG, PNG, or WebP) from your phone or camera.');
+        return;
+      }
+
       mutateDraft((prev) => ({
         ...prev,
         gallery: [...addedItems, ...prev.gallery],
       }));
       onSupabaseMediaChanged?.();
       showSuccess(
-        `${addedItems.length} file(s) uploaded to Google Drive & synced to "${chosenCategory}". Tap "Publish & Update Website" to go live!`
+        `Added directly from Phone/Camera to Gallery! (${addedItems.length} photo(s) in "${chosenCategory}")`
       );
     } catch (err) {
       showError(
         err instanceof Error
           ? err.message
-          : 'Failed uploading selected photos/videos to Google Drive.'
+          : 'Unable to process selected phone/camera image(s).'
       );
     } finally {
       setSavingAction('idle');
+    }
+  };
+
+  const handleBeforeAfterLocalSlot = async (slot: 'before' | 'after', file: File | null) => {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      showError('Please choose an image file (JPG, PNG, or WebP) for the Before & After slot.');
+      return;
+    }
+    setBaBusySlot(slot);
+    try {
+      const compressed = await compressImageFileToDataUrl(file, 1280, 0.82);
+      if (slot === 'before') {
+        setBaBeforeSrc(compressed);
+        setBaBeforeDriveId(`local-ba-before-${Date.now()}`);
+      } else {
+        setBaAfterSrc(compressed);
+        setBaAfterDriveId(`local-ba-after-${Date.now()}`);
+      }
+      showSuccess(
+        `${slot === 'before' ? 'BEFORE' : 'AFTER'} photo loaded from Phone/Camera! Click "Save Before & After Pair" when both are ready.`
+      );
+    } catch (err) {
+      showError(err instanceof Error ? err.message : 'Unable to compress selected photo.');
+    } finally {
+      setBaBusySlot('none');
+    }
+  };
+
+  const addTransformationPairRecord = async (input: {
+    beforeSrc: string;
+    afterSrc: string;
+    afterDriveId?: string;
+    title: string;
+    lookType?: string;
+  }) => {
+    const cleanTitle = input.title.trim() || 'HD Bridal Transformation';
+    const cleanLook = input.lookType?.trim() || 'Bridal & Party Transformation';
+    const pairId = `pair-custom-${Date.now()}`;
+    const newPair: TransformationPair = {
+      id: pairId,
+      title: cleanTitle,
+      lookType: cleanLook,
+      description: 'Real client transformation created at Deepika Sharma Makeup Studio & Academy.',
+      beforeSrc: input.beforeSrc,
+      beforeAlt: `${cleanTitle} - Before makeup`,
+      afterSrc: input.afterSrc,
+      afterAlt: `${cleanTitle} - After studio glam`,
+    };
+
+    const galId = input.afterDriveId || `ba-${Date.now()}`;
+    try {
+      await saveSupabaseGalleryMedia({
+        drive_file_id: galId,
+        preview_url: input.afterSrc,
+        category: 'Before & After',
+        title: cleanTitle,
+        media_type: 'image',
+        folder_name: 'Before & After',
+      });
+    } catch {
+      // Also saved inside CMS draft & publish snapshot
+    }
+
+    mutateDraft((p) => ({
+      ...p,
+      transformations: [newPair, ...p.transformations],
+      gallery: [
+        {
+          id: `ba-gal-${Date.now()}`,
+          src: input.afterSrc,
+          title: cleanTitle,
+          caption: '',
+          category: 'Before & After',
+          alt: `${cleanTitle} - After studio glam`,
+          framing: 'top',
+          sortOrder: 1,
+          mediaType: 'image',
+          driveFileId: input.afterDriveId,
+        },
+        ...p.gallery,
+      ],
+    }));
+    onSupabaseMediaChanged?.();
+  };
+
+  const handleSaveBeforeAfterPair = async () => {
+    if (!baBeforeSrc || !baAfterSrc) {
+      showError('Please add both a BEFORE photo and an AFTER photo before saving the pair.');
+      return;
+    }
+    setBaBusySlot('save');
+    try {
+      await addTransformationPairRecord({
+        beforeSrc: baBeforeSrc,
+        afterSrc: baAfterSrc,
+        afterDriveId: baAfterDriveId || undefined,
+        title: baTitle,
+        lookType: baLookType,
+      });
+      setBaBeforeSrc('');
+      setBaBeforeDriveId('');
+      setBaAfterSrc('');
+      setBaAfterDriveId('');
+      setBaTitle('');
+      showSuccess(
+        'Before & After pair saved! Tap "Publish & Update Website" to show it live on Home & Portfolio.'
+      );
+    } catch (err) {
+      showError(err instanceof Error ? err.message : 'Unable to save Before & After pair.');
+    } finally {
+      setBaBusySlot('none');
     }
   };
 
@@ -1878,6 +2043,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                   `${cleanTitle ? `"${cleanTitle}"` : 'Drive media'} added from Google Drive. Tap "Publish & Update Website" to go live.`
                                 );
                               },
+                              onSelectPair: (pair) => {
+                                void addTransformationPairRecord({
+                                  beforeSrc: pair.before.previewUrl,
+                                  afterSrc: pair.after.previewUrl,
+                                  afterDriveId: pair.after.driveFileId,
+                                  title: pair.title,
+                                  lookType: 'HD Bridal Transformation',
+                                }).then(() => {
+                                  showSuccess(
+                                    `Before & After pair "${pair.title}" added from Google Drive! Tap "Publish & Update Website" to go live.`
+                                  );
+                                });
+                              },
                             })
                           }
                           className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold btn-champagne cursor-pointer"
@@ -1889,13 +2067,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           <Upload className="h-4 w-4 shrink-0" />
                           <span>
                             {savingAction === 'upload'
-                              ? 'Uploading to Drive...'
+                              ? 'Saving Photo(s)...'
                               : 'Upload from Phone / Camera'}
                           </span>
                           <input
                             type="file"
                             multiple
-                            accept="image/*,video/*"
+                            accept="image/*"
                             className="hidden"
                             onChange={(e) => {
                               handleMultiGalleryUpload(e.target.files);
@@ -1904,6 +2082,324 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           />
                         </label>
                       </div>
+                    </div>
+
+                    {/* Dedicated 2-Slot Before & After Pair Picker (Local + Google Drive) */}
+                    <div
+                      className={`mt-5 rounded-2xl border p-4 sm:p-5 space-y-4 transition-colors ${
+                        uploadTargetCategory.trim().toLowerCase() === 'before & after'
+                          ? 'border-[#E6C86E] bg-[#1C170F] ring-1 ring-[#D4AF37]/40'
+                          : 'border-[#D4AF37]/30 bg-[#0E0C0A]'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <h3 className="font-display text-xl font-semibold text-[#E6C86E]">
+                            Add Before &amp; After Pair
+                          </h3>
+                          <p className="text-xs text-[#FAF7F2]/65">
+                            Pick BEFORE and AFTER photos separately from your Phone/Camera or Google Drive. Saved pairs appear automatically in the Home &amp; Portfolio slider.
+                          </p>
+                        </div>
+                        {uploadTargetCategory.trim().toLowerCase() === 'before & after' && (
+                          <span className="rounded-md bg-[#D4AF37]/20 border border-[#D4AF37]/40 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-[#E6C86E]">
+                            Active Category
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                        {/* Slot 1: BEFORE Photo */}
+                        <div className="rounded-xl border border-[#D4AF37]/25 bg-[#141210] p-3.5 space-y-3">
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-semibold uppercase tracking-wider text-[#FAF7F2]">
+                              Slot 1: BEFORE Photo
+                            </span>
+                            {baBeforeSrc && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setBaBeforeSrc('');
+                                  setBaBeforeDriveId('');
+                                }}
+                                className="text-[11px] text-rose-400 hover:underline cursor-pointer"
+                              >
+                                Clear
+                              </button>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-3">
+                            {baBeforeSrc ? (
+                              <img
+                                key={baBeforeSrc}
+                                src={resolveStudioImageUrl(
+                                  baBeforeSrc,
+                                  ORIGINAL_BRAND_ASSETS.artistWithBride
+                                )}
+                                alt="Before preview"
+                                referrerPolicy="no-referrer"
+                                onError={(e) =>
+                                  handleStudioImageError(
+                                    e,
+                                    baBeforeSrc,
+                                    ORIGINAL_BRAND_ASSETS.artistWithBride,
+                                    baBeforeDriveId || undefined
+                                  )
+                                }
+                                className="h-20 w-16 shrink-0 rounded-lg object-cover object-top border border-[#D4AF37]/40"
+                              />
+                            ) : (
+                              <div className="flex h-20 w-16 shrink-0 items-center justify-center rounded-lg border border-dashed border-[#D4AF37]/35 bg-[#0A0A0A] text-[10px] text-[#FAF7F2]/45 text-center px-1">
+                                Bare Face
+                              </div>
+                            )}
+                            <div className="flex flex-1 flex-wrap gap-2">
+                              <label className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#D4AF37]/45 bg-[#D4AF37]/10 px-3 py-1.5 text-xs font-semibold text-[#E6C86E] hover:bg-[#D4AF37]/20 cursor-pointer">
+                                <Upload className="h-3.5 w-3.5" />
+                                <span>{baBusySlot === 'before' ? 'Loading...' : 'Local File'}</span>
+                                <input
+                                  type="file"
+                                  accept="image/*"
+                                  className="hidden"
+                                  onChange={(e) => {
+                                    void handleBeforeAfterLocalSlot(
+                                      'before',
+                                      e.target.files?.[0] || null
+                                    );
+                                    e.target.value = '';
+                                  }}
+                                />
+                              </label>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setDriveModalContext({
+                                    targetLabel: 'Before & After — Slot 1: BEFORE Photo',
+                                    defaultCategory: 'Bridal Makeup',
+                                    allowVideo: false,
+                                    onSelect: (media) => {
+                                      setBaBeforeSrc(media.previewUrl);
+                                      setBaBeforeDriveId(media.driveFileId);
+                                      showSuccess('BEFORE photo selected from Google Drive!');
+                                    },
+                                  })
+                                }
+                                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold btn-champagne cursor-pointer"
+                              >
+                                <Cloud className="h-3.5 w-3.5" />
+                                <span>Pick from Drive</span>
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Slot 2: AFTER Photo */}
+                        <div className="rounded-xl border border-[#D4AF37]/25 bg-[#141210] p-3.5 space-y-3">
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-semibold uppercase tracking-wider text-[#E6C86E]">
+                              Slot 2: AFTER Photo
+                            </span>
+                            {baAfterSrc && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setBaAfterSrc('');
+                                  setBaAfterDriveId('');
+                                }}
+                                className="text-[11px] text-rose-400 hover:underline cursor-pointer"
+                              >
+                                Clear
+                              </button>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-3">
+                            {baAfterSrc ? (
+                              <img
+                                key={baAfterSrc}
+                                src={resolveStudioImageUrl(
+                                  baAfterSrc,
+                                  ORIGINAL_BRAND_ASSETS.artistWithBride
+                                )}
+                                alt="After preview"
+                                referrerPolicy="no-referrer"
+                                onError={(e) =>
+                                  handleStudioImageError(
+                                    e,
+                                    baAfterSrc,
+                                    ORIGINAL_BRAND_ASSETS.artistWithBride,
+                                    baAfterDriveId || undefined
+                                  )
+                                }
+                                className="h-20 w-16 shrink-0 rounded-lg object-cover object-top border border-[#E6C86E]"
+                              />
+                            ) : (
+                              <div className="flex h-20 w-16 shrink-0 items-center justify-center rounded-lg border border-dashed border-[#D4AF37]/35 bg-[#0A0A0A] text-[10px] text-[#FAF7F2]/45 text-center px-1">
+                                After Glam
+                              </div>
+                            )}
+                            <div className="flex flex-1 flex-wrap gap-2">
+                              <label className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#D4AF37]/45 bg-[#D4AF37]/10 px-3 py-1.5 text-xs font-semibold text-[#E6C86E] hover:bg-[#D4AF37]/20 cursor-pointer">
+                                <Upload className="h-3.5 w-3.5" />
+                                <span>{baBusySlot === 'after' ? 'Loading...' : 'Local File'}</span>
+                                <input
+                                  type="file"
+                                  accept="image/*"
+                                  className="hidden"
+                                  onChange={(e) => {
+                                    void handleBeforeAfterLocalSlot(
+                                      'after',
+                                      e.target.files?.[0] || null
+                                    );
+                                    e.target.value = '';
+                                  }}
+                                />
+                              </label>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setDriveModalContext({
+                                    targetLabel: 'Before & After — Slot 2: AFTER Photo',
+                                    defaultCategory: 'Bridal Makeup',
+                                    allowVideo: false,
+                                    onSelect: (media) => {
+                                      setBaAfterSrc(media.previewUrl);
+                                      setBaAfterDriveId(media.driveFileId);
+                                      showSuccess('AFTER photo selected from Google Drive!');
+                                    },
+                                  })
+                                }
+                                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold btn-champagne cursor-pointer"
+                              >
+                                <Cloud className="h-3.5 w-3.5" />
+                                <span>Pick from Drive</span>
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-12 sm:items-end">
+                        <div className="sm:col-span-5">
+                          <label className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-[#FAF7F2]/70">
+                            Title / Bride Look Name
+                          </label>
+                          <input
+                            type="text"
+                            value={baTitle}
+                            onChange={(e) => setBaTitle(e.target.value)}
+                            placeholder="HD Bridal Transformation"
+                            className="w-full rounded-xl border border-[#D4AF37]/30 bg-[#0A0A0A] px-3 py-2 text-xs"
+                          />
+                        </div>
+                        <div className="sm:col-span-4">
+                          <label className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-[#FAF7F2]/70">
+                            Look Subtitle
+                          </label>
+                          <input
+                            type="text"
+                            value={baLookType}
+                            onChange={(e) => setBaLookType(e.target.value)}
+                            placeholder="HD Bridal Finish & Draping"
+                            className="w-full rounded-xl border border-[#D4AF37]/30 bg-[#0A0A0A] px-3 py-2 text-xs"
+                          />
+                        </div>
+                        <div className="sm:col-span-3">
+                          <button
+                            type="button"
+                            disabled={!baBeforeSrc || !baAfterSrc || baBusySlot === 'save'}
+                            onClick={handleSaveBeforeAfterPair}
+                            className="w-full inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold btn-champagne cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                          >
+                            <Check className="h-3.5 w-3.5" />
+                            <span>
+                              {baBusySlot === 'save' ? 'Saving Pair...' : 'Save Before & After Pair'}
+                            </span>
+                          </button>
+                        </div>
+                      </div>
+
+                      {draft.transformations.length > 0 && (
+                        <div className="pt-2 border-t border-[#D4AF37]/15 space-y-2">
+                          <p className="text-[11px] font-medium uppercase tracking-wider text-[#FAF7F2]/60">
+                            Saved Before &amp; After Pairs ({draft.transformations.length})
+                          </p>
+                          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                            {draft.transformations.map((pair) => (
+                              <div
+                                key={pair.id}
+                                className="flex items-center gap-2.5 rounded-xl border border-[#D4AF37]/20 bg-[#141210] p-2"
+                              >
+                                <div className="flex shrink-0 items-center gap-1">
+                                  <img
+                                    src={resolveStudioImageUrl(
+                                      pair.beforeSrc,
+                                      ORIGINAL_BRAND_ASSETS.artistWithBride
+                                    )}
+                                    alt={pair.beforeAlt}
+                                    referrerPolicy="no-referrer"
+                                    onError={(e) =>
+                                      handleStudioImageError(
+                                        e,
+                                        pair.beforeSrc,
+                                        ORIGINAL_BRAND_ASSETS.artistWithBride
+                                      )
+                                    }
+                                    className="h-11 w-9 rounded object-cover object-top"
+                                  />
+                                  <img
+                                    src={resolveStudioImageUrl(
+                                      pair.afterSrc,
+                                      ORIGINAL_BRAND_ASSETS.artistWithBride
+                                    )}
+                                    alt={pair.afterAlt}
+                                    referrerPolicy="no-referrer"
+                                    onError={(e) =>
+                                      handleStudioImageError(
+                                        e,
+                                        pair.afterSrc,
+                                        ORIGINAL_BRAND_ASSETS.artistWithBride
+                                      )
+                                    }
+                                    className="h-11 w-9 rounded object-cover object-top border border-[#D4AF37]/50"
+                                  />
+                                </div>
+                                <div className="min-w-0 flex-1">
+                                  <p className="truncate text-xs font-medium text-[#FAF7F2]">
+                                    {pair.title}
+                                  </p>
+                                  <p className="truncate text-[10px] text-[#D4AF37]/80">
+                                    {pair.lookType}
+                                  </p>
+                                </div>
+                                <button
+                                  type="button"
+                                  title="Delete pair"
+                                  onClick={() =>
+                                    setConfirmDelete({
+                                      label: `Before & After pair "${pair.title}"`,
+                                      onConfirm: () => {
+                                        mutateDraft((p) => ({
+                                          ...p,
+                                          transformations: p.transformations.filter(
+                                            (t) => t.id !== pair.id
+                                          ),
+                                        }));
+                                        setConfirmDelete(null);
+                                        showSuccess(
+                                          `Removed "${pair.title}". Tap "Publish & Update Website" to update live site.`
+                                        );
+                                      },
+                                    })
+                                  }
+                                  className="shrink-0 rounded-lg p-1.5 text-rose-400 hover:bg-rose-500/10 cursor-pointer"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                     </div>
 
                     {/* Google Drive Reference Input */}
@@ -4572,6 +5068,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           targetLabel={driveModalContext.targetLabel}
           allowVideo={driveModalContext.allowVideo}
           onSelectMedia={driveModalContext.onSelect}
+          onSelectPair={driveModalContext.onSelectPair}
         />
       )}
     </section>
